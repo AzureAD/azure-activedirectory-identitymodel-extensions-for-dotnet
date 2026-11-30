@@ -38,7 +38,7 @@ namespace Microsoft.IdentityModel.Validators
                 if (originalIssuerSigningKeyValidationDelegate != null)
                     return originalIssuerSigningKeyValidationDelegate(securityKey, securityToken, validationParameters, callContext);
 
-                return new ValidatedSignatureKey(DateTime.UtcNow, DateTime.UtcNow, DateTime.UtcNow);
+                return ValidateIssuerSigningKeyCertificate(securityKey, validationParameters);
             };
 
             validationParameters.SignatureKeyValidator = cloudInstanceSigningKeyValidationDelegate;
