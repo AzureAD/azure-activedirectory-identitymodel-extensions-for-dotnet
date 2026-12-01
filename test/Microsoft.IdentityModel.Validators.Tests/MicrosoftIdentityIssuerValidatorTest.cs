@@ -546,7 +546,7 @@ namespace Microsoft.IdentityModel.Validators.Tests
                 Issuer = ValidatorConstants.B2CIssuer
             });
 
-            var validator = CreateIssuerValidatorWithConfigurationProvider(ValidatorConstants.B2CAuthority, _ => configurationManager);
+            AadIssuerValidator validator = CreateIssuerValidatorWithConfigurationProvider(ValidatorConstants.B2CAuthority, _ => configurationManager);
 
             var tokenValidationParams = new TokenValidationParameters()
             {
