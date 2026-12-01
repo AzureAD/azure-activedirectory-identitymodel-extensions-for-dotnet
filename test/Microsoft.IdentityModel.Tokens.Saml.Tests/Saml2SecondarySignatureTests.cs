@@ -10,6 +10,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.TestUtils;
 using Microsoft.IdentityModel.Tokens.Experimental;
 using Microsoft.IdentityModel.Xml;
@@ -266,6 +267,40 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             using var reader = XmlReader.Create(new StringReader(token), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
             fixture.Handler.ValidateToken(reader, fixture.Parameters(policy), out validated);
             Assert.Same(fixture.PrimaryKey, validated.SigningKey);
+        }
+
+        [Fact]
+        public async Task SameValidationParameters_ValidateBothJwtAndSaml2()
+        {
+            // Arrange
+            using var fixture = new Fixture();
+            var jwtHandler = new JsonWebTokenHandler();
+            string saml = fixture.Create();
+            string jwt = jwtHandler.CreateToken(new SecurityTokenDescriptor
+            {
+                Issuer = Issuer,
+                Audience = Audience,
+                Subject = fixture.Descriptor.Subject,
+                NotBefore = fixture.Descriptor.NotBefore,
+                Expires = fixture.Descriptor.Expires,
+                SigningCredentials = new SigningCredentials(fixture.PrimaryKey, SecurityAlgorithms.RsaSha256),
+                SecondarySigningCredentials = new SigningCredentials(fixture.SecondaryKey, SecurityAlgorithms.RsaSha256)
+            });
+            var policy = fixture.Policy(true);
+            policy.ValidAlgorithms.Add(SecurityAlgorithms.RsaSha256);
+            var classic = fixture.Parameters(policy);
+            classic.ValidAlgorithms = new[] { Algorithm, SecurityAlgorithms.RsaSha256 };
+            var experimental = fixture.ResultParameters(policy);
+            experimental.ValidAlgorithms.Add(Algorithm);
+            experimental.ValidAlgorithms.Add(SecurityAlgorithms.RsaSha256);
+
+            // Act / Assert
+            Assert.True((await fixture.Handler.ValidateTokenAsync(saml, classic)).IsValid);
+            Assert.True((await jwtHandler.ValidateTokenAsync(jwt, classic)).IsValid);
+            Assert.True((await ((IResultBasedValidation)fixture.Handler).ValidateTokenAsync(
+                saml, experimental, new CallContext())).Succeeded);
+            Assert.True((await ((IResultBasedValidation)jwtHandler).ValidateTokenAsync(
+                jwt, experimental, new CallContext())).Succeeded);
         }
 
         [Theory]
