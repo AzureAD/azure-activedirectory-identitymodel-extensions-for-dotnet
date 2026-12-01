@@ -1,4 +1,23 @@
 #nullable enable
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters
+~Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.AlgorithmValidator.get -> System.Func<string, Microsoft.IdentityModel.Tokens.SecurityKey, Microsoft.IdentityModel.Tokens.SecurityToken, bool>
+~Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.AlgorithmValidator.set -> void
+~Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.SigningKeyValidator.get -> System.Func<Microsoft.IdentityModel.Tokens.SecurityKey, Microsoft.IdentityModel.Tokens.SecurityToken, bool>
+~Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.SigningKeyValidator.set -> void
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.ValidateCertificateLifetime.get -> bool
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.ValidateCertificateLifetime.set -> void
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.SecondarySignatureValidationParameters() -> void
+~Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.SecondarySignatureValidationParameters(Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters other) -> void
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.RequireSignature.get -> bool
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.RequireSignature.set -> void
+~Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.SigningKeys.get -> System.Collections.Generic.IList<Microsoft.IdentityModel.Tokens.SecurityKey>
+~Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.ValidAlgorithms.get -> System.Collections.Generic.IList<string>
+~Microsoft.IdentityModel.Tokens.SecurityTokenDescriptor.SecondarySigningCredentials.get -> Microsoft.IdentityModel.Tokens.SigningCredentials
+~Microsoft.IdentityModel.Tokens.SecurityTokenDescriptor.SecondarySigningCredentials.set -> void
+~Microsoft.IdentityModel.Tokens.TokenValidationParameters.SecondarySignatureValidationParameters.get -> Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters
+~Microsoft.IdentityModel.Tokens.TokenValidationParameters.SecondarySignatureValidationParameters.set -> void
+Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.SecondarySignatureValidationParameters.get -> Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters?
+Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.SecondarySignatureValidationParameters.set -> void
 const Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.DefaultAuthenticationType = "AuthenticationTypes.Federation" -> string!
 const Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.DefaultMaximumTokenSizeInBytes = 256000 -> int
 Microsoft.IdentityModel.Telemetry.CryptoTelemetry

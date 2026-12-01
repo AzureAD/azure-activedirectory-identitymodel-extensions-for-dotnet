@@ -99,6 +99,10 @@ namespace Microsoft.IdentityModel.Tokens
         public const string IDX10276 = "IDX10276: TokenReplayValidationDelegate threw an exception, see inner exception.";
         public const string IDX10277 = "IDX10277: RequireAudience property on ValidationParameters is set to false. Exiting without validating the audience.";
         public const string IDX10278 = "IDX10278: Unable to retrieve configuration from authority: '{0}'. \nProceeding with token decryption in case the relevant properties have been set manually on the TokenValidationParameters. Exception caught: \n {1}. See https://aka.ms/validate-using-configuration-manager for additional information.";
+        public const string IDX10279 = "IDX10279: Secondary AlgorithmValidator returned false for algorithm '{0}', securityKey: '{1}'.";
+        public const string IDX10280 = "IDX10280: Secondary AlgorithmValidator threw an exception, see inner exception.";
+        public const string IDX10281 = "IDX10281: Secondary SigningKeyValidator returned false, securityKey: '{0}'.";
+        public const string IDX10282 = "IDX10282: Secondary SigningKeyValidator threw an exception, see inner exception.";
 
         // 10500 - SignatureValidation
         public const string IDX10500 = "IDX10500: Signature validation failed. No security keys were provided to validate the signature.";

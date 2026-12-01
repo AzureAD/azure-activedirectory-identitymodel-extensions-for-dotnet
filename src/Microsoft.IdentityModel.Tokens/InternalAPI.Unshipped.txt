@@ -1,4 +1,11 @@
 const Microsoft.IdentityModel.Tokens.AppContextSwitches.UseCapitalizedXMLTypeAttrSwitch = "Switch.Microsoft.IdentityModel.UseCapitalizedXMLTypeAttr" -> string
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10279 = "IDX10279: Secondary AlgorithmValidator returned false for algorithm '{0}', securityKey: '{1}'." -> string
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10280 = "IDX10280: Secondary AlgorithmValidator threw an exception, see inner exception." -> string
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10281 = "IDX10281: Secondary SigningKeyValidator returned false, securityKey: '{0}'." -> string
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10282 = "IDX10282: Secondary SigningKeyValidator threw an exception, see inner exception." -> string
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.ValidateAlgorithm(string algorithm, Microsoft.IdentityModel.Tokens.SecurityKey key, Microsoft.IdentityModel.Tokens.SecurityToken token) -> Microsoft.IdentityModel.Tokens.Experimental.ValidationError
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.ValidateSigningKey(Microsoft.IdentityModel.Tokens.SecurityKey key, Microsoft.IdentityModel.Tokens.SecurityToken token, System.TimeProvider timeProvider, System.TimeSpan clockSkew) -> Microsoft.IdentityModel.Tokens.Experimental.ValidationError
+static Microsoft.IdentityModel.Tokens.Validators.ValidateSignatureKey(Microsoft.IdentityModel.Tokens.SecurityKey securityKey, System.DateTime utcNow, System.TimeSpan clockSkew) -> Microsoft.IdentityModel.Tokens.Experimental.ValidationResult<Microsoft.IdentityModel.Tokens.Experimental.ValidatedSignatureKey, Microsoft.IdentityModel.Tokens.Experimental.ValidationError>
 const Microsoft.IdentityModel.Tokens.LogMessages.IDX10278 = "IDX10278: Unable to retrieve configuration from authority: '{0}'. \nProceeding with token decryption in case the relevant properties have been set manually on the TokenValidationParameters. Exception caught: \n {1}. See https://aka.ms/validate-using-configuration-manager for additional information." -> string
 static Microsoft.IdentityModel.Tokens.AppContextSwitches.UseCapitalizedXMLTypeAttr.get -> bool
 const Microsoft.IdentityModel.Telemetry.TelemetryConstants.BlockingTypeTag = "Blocking" -> string
