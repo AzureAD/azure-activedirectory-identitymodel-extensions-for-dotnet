@@ -136,6 +136,21 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     }
                 }
 
+                // Internal inspection must not suppress the warning when callers skip checking the result.
+                bool resultWasRead = tokenValidationResult.HasValidOrExceptionWasRead;
+                bool isValid = tokenValidationResult.IsValid;
+                tokenValidationResult.HasValidOrExceptionWasRead = resultWasRead;
+                if (isValid)
+                {
+                    var secondaryError = ValidateSecondarySignature(
+                        (JsonWebToken)tokenValidationResult.SecurityToken,
+                        validationParameters.SecondarySignatureValidationParameters,
+                        validationParameters.CryptoProviderFactory,
+                        validationParameters.TimeProvider, validationParameters.ClockSkew);
+                    if (secondaryError is not null)
+                        throw LogHelper.LogExceptionMessage(secondaryError.GetException());
+                }
+
                 return tokenValidationResult;
             }
 #pragma warning disable CA1031 // Do not catch general exception types

@@ -299,6 +299,14 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             if (!signatureResult.Succeeded)
                 return signatureResult.Error!.AddCurrentStackFrame();
 
+            ValidationError? secondaryError = ValidateSecondarySignature(
+                jsonWebToken,
+                validationParameters.SecondarySignatureValidationParameters,
+                validationParameters.CryptoProviderFactory,
+                validationParameters.TimeProvider, validationParameters.ClockSkew);
+            if (secondaryError is not null)
+                return secondaryError;
+
             ValidationResult<ValidatedSignatureKey, ValidationError> signatureKeyResult =
                 Validators.ValidateSignatureKeyInternal(
                     jsonWebToken.SigningKey,

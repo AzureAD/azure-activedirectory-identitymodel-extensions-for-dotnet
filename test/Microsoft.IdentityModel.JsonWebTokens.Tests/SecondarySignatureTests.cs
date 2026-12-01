@@ -1,0 +1,536 @@
+// Copyright (c) Microsoft Corporation. All rights reserved.
+// Licensed under the MIT License.
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.IdentityModel.TestUtils;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.IdentityModel.Tokens.Experimental;
+using Xunit;
+
+namespace Microsoft.IdentityModel.JsonWebTokens.Tests
+{
+    public class SecondarySignatureTests
+    {
+        private static readonly SigningCredentials SecondaryCredentials = new SigningCredentials(
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes("secondary-signature-test-key-0001")) { KeyId = "secondary-key" },
+            SecurityAlgorithms.HmacSha256);
+
+        private static SecurityTokenDescriptor Descriptor(bool secondary = true) => new SecurityTokenDescriptor
+        {
+            Issuer = Default.Issuer,
+            Audience = Default.Audience,
+            SigningCredentials = Default.AsymmetricSigningCredentials,
+            SecondarySigningCredentials = secondary ? SecondaryCredentials : null,
+            Claims = new Dictionary<string, object>
+            {
+                { "sub", "subject" },
+                { "description", "escaped \"text\", braces {}, and \u00e9" },
+                { "nested", new Dictionary<string, object> { { SecondarySignatureClaimNames.Signature, "not-a-top-level-signature" } } }
+            }
+        };
+
+        private static SecondarySignatureValidationParameters SecondaryParameters(bool required = false)
+        {
+            var parameters = new SecondarySignatureValidationParameters { RequireSignature = required };
+            parameters.SigningKeys.Add(SecondaryCredentials.Key);
+            parameters.ValidAlgorithms.Add(SecondaryCredentials.Algorithm);
+            return parameters;
+        }
+
+        private static async Task AssertValidation(
+            string token, bool expected, SecondarySignatureValidationParameters secondary, bool signatureLast = false,
+            Type exceptionType = null, TimeProvider timeProvider = null, SecurityKey primaryKey = null, string innerMessage = null,
+            TimeSpan? clockSkew = null)
+        {
+            var handler = new JsonWebTokenHandler();
+            var classic = new TokenValidationParameters
+            {
+                ValidAudience = Default.Audience,
+                ValidIssuer = Default.Issuer,
+                IssuerSigningKey = primaryKey ?? Default.AsymmetricSigningCredentials.Key,
+                TimeProvider = timeProvider ?? TimeProvider.System,
+                ClockSkew = clockSkew ?? TokenValidationParameters.DefaultClockSkew,
+                SecondarySignatureValidationParameters = secondary,
+                ValidateSignatureLast = signatureLast
+            };
+            var resultBased = ValidationUtils.CreateValidationParameters(
+                audiences: [Default.Audience],
+                issuers: [Default.Issuer],
+                signingKeys: [primaryKey ?? Default.AsymmetricSigningCredentials.Key]);
+            resultBased.SecondarySignatureValidationParameters = secondary;
+            resultBased.TimeProvider = timeProvider ?? TimeProvider.System;
+            resultBased.ClockSkew = clockSkew ?? TokenValidationParameters.DefaultClockSkew;
+
+            TokenValidationResult classicResult = await handler.ValidateTokenAsync(token, classic);
+            ValidationResult<ValidatedToken, ValidationError> result = await ((IResultBasedValidation)handler)
+                .ValidateTokenAsync(token, resultBased, new CallContext(), CancellationToken.None);
+
+            Assert.True(classicResult.IsValid == expected, classicResult.Exception?.ToString());
+            Assert.True(result.Succeeded == expected, result.Succeeded ? null : result.Error.Message);
+            if (!expected)
+            {
+                exceptionType ??= typeof(SecurityTokenInvalidSignatureException);
+                Assert.IsType(exceptionType, classicResult.Exception);
+                Assert.IsType(exceptionType, result.Error.GetException());
+                if (exceptionType == typeof(SecurityTokenInvalidSignatureException))
+                    Assert.IsType<SignatureValidationError>(result.Error);
+                else
+                {
+                    if (exceptionType == typeof(SecurityTokenInvalidAlgorithmException))
+                        Assert.IsType<AlgorithmValidationError>(result.Error);
+                    else
+                        Assert.IsType<SignatureKeyValidationError>(result.Error);
+                    Assert.Equal(innerMessage, classicResult.Exception.InnerException?.Message);
+                    Assert.Equal(innerMessage, result.Error.InnerException?.Message);
+                }
+            }
+        }
+
+        [Theory]
+        [InlineData("accept")]
+        [InlineData("algorithm-reject")]
+        [InlineData("algorithm-throw")]
+        [InlineData("key-reject")]
+        [InlineData("key-throw")]
+        [InlineData("disabled-default-key-reject")]
+        [InlineData("empty-algorithms")]
+        [InlineData("not-allowed")]
+        [InlineData("unsupported-key")]
+        [InlineData("bad-proof")]
+        [InlineData("bad-content")]
+        [InlineData("primary-only")]
+        [InlineData("rollover")]
+        public async Task SecondaryPolicy_BothPipelines_UsesOnlySecondaryInputs(string scenario)
+        {
+            // Arrange
+            var policy = SecondaryParameters();
+            int algorithmCalls = 0;
+            int keyCalls = 0;
+            policy.ValidateCertificateLifetime = scenario != "disabled-default-key-reject";
+            policy.AlgorithmValidator = (algorithm, key, token) =>
+            {
+                algorithmCalls++;
+                Assert.Equal(SecondaryCredentials.Algorithm, algorithm);
+                Assert.Equal(SecondaryCredentials.Key.KeyId, key.KeyId);
+                Assert.Same(Default.AsymmetricSigningCredentials.Key, token.SigningKey);
+                if (scenario == "algorithm-throw")
+                    throw new InvalidOperationException("secondary algorithm callback");
+
+                return scenario != "algorithm-reject";
+            };
+            policy.SigningKeyValidator = (key, token) =>
+            {
+                keyCalls++;
+                Assert.Same(Default.AsymmetricSigningCredentials.Key, token.SigningKey);
+                if (scenario == "key-throw")
+                    throw new InvalidOperationException("secondary key callback");
+
+                return scenario != "key-reject" && scenario != "disabled-default-key-reject"
+                    && ReferenceEquals(key, SecondaryCredentials.Key);
+            };
+            if (scenario == "rollover")
+                policy.SigningKeys.Insert(0, new SymmetricSecurityKey(((SymmetricSecurityKey)SecondaryCredentials.Key).Key)
+                { KeyId = SecondaryCredentials.Key.KeyId });
+            if (scenario.EndsWith("-throw", StringComparison.Ordinal))
+                policy.SigningKeys.Add(SecondaryCredentials.Key);
+            if (scenario == "unsupported-key")
+            {
+                policy.SigningKeys.Clear();
+                policy.SigningKeys.Add(new RsaSecurityKey(KeyingMaterial.RsaParameters_2048)
+                { KeyId = SecondaryCredentials.Key.KeyId });
+            }
+            if (scenario == "empty-algorithms" || scenario == "not-allowed")
+                policy.ValidAlgorithms.Clear();
+            if (scenario == "not-allowed")
+                policy.ValidAlgorithms.Add(SecurityAlgorithms.RsaSha256);
+
+            var handler = new JsonWebTokenHandler();
+            string encoded = handler.CreateToken(Descriptor(scenario != "primary-only"));
+            if (scenario == "bad-proof")
+            {
+                string payload = Base64UrlEncoder.Decode(new JsonWebToken(encoded).EncodedPayload)
+                    .Replace(",\"xml_sig2\":\"", ",\"xml_sig2\":\"A");
+                encoded = handler.CreateToken(payload, Default.AsymmetricSigningCredentials);
+            }
+            if (scenario == "bad-content")
+                encoded = handler.CreateToken(Base64UrlEncoder.Decode(new JsonWebToken(encoded).EncodedPayload)
+                    .Replace("\"subject\"", "\"tampered\""), Default.AsymmetricSigningCredentials);
+            bool expected = scenario == "accept" || scenario == "primary-only" || scenario == "rollover";
+            Type exceptionType = scenario.StartsWith("algorithm-", StringComparison.Ordinal)
+                ? typeof(SecurityTokenInvalidAlgorithmException)
+                : scenario.Contains("key-") ? typeof(SecurityTokenInvalidSigningKeyException)
+                : typeof(SecurityTokenInvalidSignatureException);
+
+            // Act / Assert
+            await AssertValidation(encoded, expected, policy, exceptionType: exceptionType,
+                innerMessage: scenario == "algorithm-throw" ? "secondary algorithm callback"
+                    : scenario == "key-throw" ? "secondary key callback" : null);
+            Assert.Equal(scenario == "primary-only" || scenario == "empty-algorithms" || scenario == "not-allowed" || scenario == "unsupported-key"
+                ? 0 : scenario == "rollover" ? 4 : 2, algorithmCalls);
+            Assert.Equal(scenario == "primary-only" || scenario.StartsWith("algorithm-", StringComparison.Ordinal)
+                || scenario == "empty-algorithms" || scenario == "not-allowed" || scenario == "unsupported-key" || scenario == "bad-proof" || scenario == "bad-content"
+                ? 0 : scenario == "rollover" ? 4 : 2, keyCalls);
+        }
+
+        [Theory]
+        [InlineData("valid", false, false)]
+        [InlineData("expired", false, false)]
+        [InlineData("future", false, false)]
+        [InlineData("skew", false, false)]
+        [InlineData("strict-skew", false, false)]
+        [InlineData("expired", true, false)]
+        [InlineData("future", true, false)]
+        [InlineData("expired", false, true)]
+        [InlineData("future", false, true)]
+        public async Task SecondaryCertificate_BothPipelines_UsesOuterClockAndIndependentPolicy(string state, bool optOut, bool custom)
+        {
+            // Arrange
+            var certificate = KeyingMaterial.DefaultCert_2048;
+            DateTime now = state == "future" ? certificate.NotBefore.ToUniversalTime().AddMinutes(-10)
+                : state == "expired" ? certificate.NotAfter.ToUniversalTime().AddMinutes(10)
+                : state == "skew" || state == "strict-skew" ? certificate.NotAfter.ToUniversalTime().AddMinutes(4)
+                : certificate.NotBefore.ToUniversalTime().AddHours(1);
+            var descriptor = Descriptor();
+            descriptor.SigningCredentials = KeyingMaterial.RsaSigningCreds_2048;
+            descriptor.SecondarySigningCredentials = new SigningCredentials(
+                new X509SecurityKey(certificate) { KeyId = "secondary-certificate" }, SecurityAlgorithms.RsaSha256);
+            descriptor.NotBefore = now.AddMinutes(-1);
+            descriptor.Expires = now.AddHours(1);
+            var policy = new SecondarySignatureValidationParameters();
+            if (optOut)
+                policy.ValidateCertificateLifetime = false;
+            using var publicCertificate = TestUtils.CertificateHelper.LoadX509Certificate(Convert.ToBase64String(certificate.RawData));
+            policy.SigningKeys.Add(new X509SecurityKey(publicCertificate) { KeyId = "secondary-certificate" });
+            policy.ValidAlgorithms.Add(SecurityAlgorithms.RsaSha256);
+            int calls = 0;
+            if (custom)
+                policy.SigningKeyValidator = (_, _) => { calls++; return true; };
+            string token = new JsonWebTokenHandler().CreateToken(descriptor);
+
+            // Act / Assert
+            await AssertValidation(token, optOut || custom || state == "valid" || state == "skew", policy,
+                exceptionType: typeof(SecurityTokenInvalidSigningKeyException),
+                timeProvider: new MockTimeProvider(now), primaryKey: descriptor.SigningCredentials.Key,
+                clockSkew: state == "strict-skew" ? TimeSpan.Zero : TokenValidationParameters.DefaultClockSkew);
+            Assert.Equal(custom ? 2 : 0, calls);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task RoundTrip_BothPipelines_IncludeAllFinalClaims(bool signatureLast)
+        {
+            // Arrange
+            var descriptor = Descriptor();
+            descriptor.Subject = new CaseSensitiveClaimsIdentity(new[] { new Claim("subject-claim", "included") });
+            var handler = new JsonWebTokenHandler();
+
+            // Act
+            string encodedToken = handler.CreateToken(descriptor);
+            var token = new JsonWebToken(encodedToken);
+            string payload = Base64UrlEncoder.Decode(token.EncodedPayload);
+            using var document = JsonDocument.Parse(payload);
+
+            // Assert
+            Assert.True(document.RootElement.TryGetProperty("iat", out _));
+            Assert.True(document.RootElement.TryGetProperty("nbf", out _));
+            Assert.True(document.RootElement.TryGetProperty("exp", out _));
+            Assert.True(document.RootElement.TryGetProperty("subject-claim", out _));
+            Assert.Equal(SecondarySignatureClaimNames.Signature, document.RootElement.EnumerateObject().Last().Name);
+            Assert.False(descriptor.Claims.ContainsKey(SecondarySignatureClaimNames.Algorithm));
+            await AssertValidation(encodedToken, true, SecondaryParameters(), signatureLast);
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task PrimaryOnly_RequiresSecondaryOnlyWhenConfigured(bool required, bool configured)
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            string token = handler.CreateToken(Descriptor(false));
+            var secondary = configured ? SecondaryParameters(required) : null;
+
+            // Act / Assert
+            Assert.False(new JsonWebToken(token).TryGetPayloadValue<string>(SecondarySignatureClaimNames.Signature, out _));
+            await AssertValidation(token, !configured || !required, secondary);
+        }
+
+        [Theory]
+        [InlineData("configuration")]
+        [InlineData("keys")]
+        [InlineData("algorithm")]
+        [InlineData("wrong-key")]
+        [InlineData("wrong-kid")]
+        [InlineData("claims")]
+        [InlineData("whitespace")]
+        [InlineData("header")]
+        [InlineData("signature")]
+        [InlineData("duplicate")]
+        [InlineData("escaped-duplicate")]
+        [InlineData("position")]
+        [InlineData("null")]
+        [InlineData("partial")]
+        [InlineData("encoding")]
+        [InlineData("property-whitespace")]
+        public async Task SecondaryFailures_RejectEvenWithValidPrimarySignature(string scenario)
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            var secondary = SecondaryParameters();
+            string token = handler.CreateToken(Descriptor());
+            string payload = Base64UrlEncoder.Decode(new JsonWebToken(token).EncodedPayload);
+            IDictionary<string, object> headers = new Dictionary<string, object>();
+            switch (scenario)
+            {
+                case "configuration":
+                    secondary = null;
+                    break;
+                case "keys":
+                    secondary.SigningKeys.Clear();
+                    break;
+                case "algorithm":
+                    secondary.ValidAlgorithms.Clear();
+                    secondary.ValidAlgorithms.Add(SecurityAlgorithms.RsaSha256);
+                    break;
+                case "wrong-key":
+                    secondary.SigningKeys.Clear();
+                    secondary.SigningKeys.Add(new SymmetricSecurityKey(new byte[32]) { KeyId = SecondaryCredentials.Key.KeyId });
+                    break;
+                case "wrong-kid":
+                    payload = payload.Replace("\"secondary-key\"", "\"different-key\"");
+                    break;
+                case "claims":
+                    payload = payload.Replace("\"subject\"", "\"changed-subject\"");
+                    break;
+                case "whitespace":
+                    payload = payload.Insert(1, "\r\n ");
+                    break;
+                case "header":
+                    headers.Add("typ", "different-type");
+                    break;
+                case "signature":
+                    payload = payload.Replace(",\"xml_sig2\":\"", ",\"xml_sig2\":\"A");
+                    break;
+                case "duplicate":
+                    payload = payload.Insert(1, "\"sub\":\"duplicate\",");
+                    break;
+                case "escaped-duplicate":
+                    payload = payload.Insert(1, "\"xml_\\u0061lg2\":\"HS256\",");
+                    break;
+                case "position":
+                    payload = payload.Insert(payload.Length - 1, ",\"after-signature\":true");
+                    break;
+                case "null":
+                    using (var document = JsonDocument.Parse(payload))
+                        payload = payload.Replace(document.RootElement.GetProperty("xml_sig2").GetRawText(), "null");
+                    break;
+                case "partial":
+                    payload = payload.Replace("\"xms_kid2\"", "\"missing-kid\"");
+                    break;
+                case "encoding":
+                    payload = payload.Remove(payload.Length - 2).Insert(payload.Length - 2, "=\"}");
+                    break;
+                case "property-whitespace":
+                    payload = payload.Replace(",\"xml_sig2\":", ", \"xml_sig2\":");
+                    break;
+            }
+
+            // Act
+            token = handler.CreateToken(payload, Default.AsymmetricSigningCredentials, headers);
+
+            // Assert
+            await AssertValidation(token, false, secondary);
+        }
+
+        [Theory]
+        [InlineData("xml_sig2")]
+        [InlineData("xml_alg2")]
+        [InlineData("xms_kid2")]
+        public void Creation_RejectsCallerSuppliedSecondaryClaims(string claimName)
+        {
+            // Arrange
+            var descriptor = Descriptor();
+            descriptor.Subject = new CaseSensitiveClaimsIdentity(new[] { new Claim(claimName, "caller-value") });
+
+            // Act / Assert
+            Assert.Throws<ArgumentException>(() => new JsonWebTokenHandler().CreateToken(descriptor));
+        }
+
+        [Fact]
+        public void Creation_RequiresPrimarySignatureAndSecondaryKeyId()
+        {
+            // Arrange
+            var descriptor = Descriptor();
+            descriptor.SigningCredentials = null;
+            var handler = new JsonWebTokenHandler();
+
+            // Act / Assert
+            Assert.Throws<ArgumentException>(() => handler.CreateToken(descriptor));
+            descriptor.SigningCredentials = Default.AsymmetricSigningCredentials;
+            descriptor.SecondarySigningCredentials = new SigningCredentials(new SymmetricSecurityKey(new byte[32]), SecurityAlgorithms.HmacSha256);
+            Assert.Throws<ArgumentException>(() => handler.CreateToken(descriptor));
+        }
+
+        [Fact]
+        public void Creation_HandlesPayloadWithoutClaimsOrDefaultTimes()
+        {
+            // Arrange
+            var descriptor = new SecurityTokenDescriptor
+            {
+                SigningCredentials = Default.AsymmetricSigningCredentials,
+                SecondarySigningCredentials = SecondaryCredentials
+            };
+            var handler = new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false };
+
+            // Act
+            string token = handler.CreateToken(descriptor);
+
+            // Assert
+            using var document = JsonDocument.Parse(Base64UrlEncoder.Decode(new JsonWebToken(token).EncodedPayload));
+            Assert.Equal(3, document.RootElement.EnumerateObject().Count());
+        }
+
+        [Theory]
+        [InlineData(SecurityAlgorithms.RsaSha256)]
+        [InlineData(SecurityAlgorithms.EcdsaSha256)]
+        public async Task RoundTrip_AsymmetricSecondarySignatures(string algorithm)
+        {
+            // Arrange
+            SecurityKey key = algorithm == SecurityAlgorithms.RsaSha256
+                ? KeyingMaterial.RsaSigningCreds_2048.Key : KeyingMaterial.Ecdsa256Key;
+            SecurityKey publicKey = algorithm == SecurityAlgorithms.RsaSha256
+                ? new RsaSecurityKey(((RsaSecurityKey)KeyingMaterial.RsaSigningCreds_2048_Public.Key).Parameters)
+                : new ECDsaSecurityKey(KeyingMaterial.Ecdsa256Key_Public.ECDsa);
+            publicKey.KeyId = key.KeyId;
+            var descriptor = Descriptor();
+            descriptor.SecondarySigningCredentials = new SigningCredentials(key, algorithm);
+            var parameters = new SecondarySignatureValidationParameters();
+            parameters.SigningKeys.Add(publicKey);
+            parameters.ValidAlgorithms.Add(algorithm);
+
+            // Act
+            string token = new JsonWebTokenHandler().CreateToken(descriptor);
+
+            // Assert
+            await AssertValidation(token, true, parameters);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(15)]
+        [InlineData(16)]
+        [InlineData(31)]
+        [InlineData(32)]
+        [InlineData(255)]
+        [InlineData(256)]
+        [InlineData(4097)]
+        public async Task RoundTrip_PooledBufferBoundaries(int extraLength)
+        {
+            // Arrange
+            var descriptor = Descriptor();
+            descriptor.Claims["variable-length"] = new string('x', extraLength);
+
+            // Act
+            string token = new JsonWebTokenHandler().CreateToken(descriptor);
+
+            // Assert
+            await AssertValidation(token, true, SecondaryParameters());
+        }
+
+        [Theory]
+        [InlineData(SecurityAlgorithms.HmacSha256)]
+        [InlineData(SecurityAlgorithms.HmacSha384)]
+        [InlineData(SecurityAlgorithms.HmacSha512)]
+        public async Task RoundTrip_SignatureLengthsDoNotIncludePoolCapacity(string algorithm)
+        {
+            // Arrange
+            var descriptor = Descriptor();
+            var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(new string('k', 64))) { KeyId = "hmac-test-key" };
+            descriptor.SecondarySigningCredentials = new SigningCredentials(key, algorithm);
+            var parameters = new SecondarySignatureValidationParameters();
+            parameters.SigningKeys.Add(key);
+            parameters.ValidAlgorithms.Add(algorithm);
+
+            // Act
+            string token = new JsonWebTokenHandler().CreateToken(descriptor);
+
+            // Assert
+            await AssertValidation(token, true, parameters);
+        }
+
+        [Fact]
+        public async Task CloningValidationParameters_PreservesSecondaryRequirementAndTrust()
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            string token = handler.CreateToken(Descriptor(false));
+            var classic = new TokenValidationParameters
+            {
+                ValidAudience = Default.Audience,
+                ValidIssuer = Default.Issuer,
+                IssuerSigningKey = Default.AsymmetricSigningCredentials.Key,
+                SecondarySignatureValidationParameters = SecondaryParameters(true)
+            };
+            var resultBased = ValidationUtils.CreateValidationParameters(
+                audiences: [Default.Audience], issuers: [Default.Issuer],
+                signingKeys: [Default.AsymmetricSigningCredentials.Key]);
+            resultBased.SecondarySignatureValidationParameters = SecondaryParameters(true);
+            classic.SecondarySignatureValidationParameters.ValidateCertificateLifetime = false;
+            resultBased.SecondarySignatureValidationParameters.ValidateCertificateLifetime = false;
+            classic.SecondarySignatureValidationParameters.AlgorithmValidator = (_, _, _) => false;
+            resultBased.SecondarySignatureValidationParameters.SigningKeyValidator = (_, _) => false;
+
+            // Act
+            TokenValidationParameters classicClone = classic.Clone();
+            ValidationParameters resultClone = resultBased.Clone();
+            classic.SecondarySignatureValidationParameters.SigningKeys.Clear();
+            resultBased.SecondarySignatureValidationParameters.ValidAlgorithms.Clear();
+            TokenValidationResult classicResult = await handler.ValidateTokenAsync(token, classicClone);
+            var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, resultClone, new CallContext());
+
+            // Assert
+            Assert.False(classicResult.IsValid);
+            Assert.False(result.Succeeded);
+            Assert.Single(classicClone.SecondarySignatureValidationParameters.SigningKeys);
+            Assert.Single(resultClone.SecondarySignatureValidationParameters.ValidAlgorithms);
+            Assert.False(classicClone.SecondarySignatureValidationParameters.ValidateCertificateLifetime);
+            Assert.False(resultClone.SecondarySignatureValidationParameters.ValidateCertificateLifetime);
+            Assert.Same(classic.SecondarySignatureValidationParameters.AlgorithmValidator,
+                classicClone.SecondarySignatureValidationParameters.AlgorithmValidator);
+            Assert.Same(resultBased.SecondarySignatureValidationParameters.SigningKeyValidator,
+                resultClone.SecondarySignatureValidationParameters.SigningKeyValidator);
+        }
+
+        [Fact]
+        public async Task BytePreservation_IndependentInput_RoundTripsWhitespaceAndUnicode()
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            string payload = Base64UrlEncoder.Decode(new JsonWebToken(handler.CreateToken(Descriptor(false))).EncodedPayload);
+            payload = payload.Insert(1, "\r\n\t");
+            payload = payload.Insert(payload.Length - 1, ",\"xml_alg2\":\"HS256\",\"xms_kid2\":\"secondary-key\"");
+            string originalHeader = new JsonWebToken(handler.CreateToken(payload, Default.AsymmetricSigningCredentials)).EncodedHeader;
+            string signature = JwtTokenUtilities.CreateEncodedSignature(
+                originalHeader + "." + Base64UrlEncoder.Encode(payload), SecondaryCredentials);
+            string withSignature = payload.Insert(payload.Length - 1, ",\"xml_sig2\":\"" + signature + "\"");
+
+            // Act
+            string token = handler.CreateToken(withSignature, Default.AsymmetricSigningCredentials);
+
+            // Assert
+            Assert.Equal(withSignature, Base64UrlEncoder.Decode(new JsonWebToken(token).EncodedPayload));
+            await AssertValidation(token, true, SecondaryParameters());
+        }
+    }
+}
