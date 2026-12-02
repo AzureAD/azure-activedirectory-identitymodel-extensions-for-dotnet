@@ -304,13 +304,47 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
         }
 
         [Theory]
-        [InlineData("unconfigured")]
+        [InlineData("valid")]
+        [InlineData("invalid-secondary")]
+        [InlineData("malformed-secondary")]
+        [InlineData("invalid-primary")]
+        public async Task UnconfiguredSecondary_AllEntryPoints_ValidatesOnlyPrimary(string scenario)
+        {
+            // Arrange
+            using var fixture = new Fixture();
+            XmlDocument document = Parse(fixture.Create());
+            if (scenario == "invalid-secondary")
+                Element(document, "SecondarySignatureValue").InnerText = Convert.ToBase64String(new byte[256]);
+            else if (scenario == "malformed-secondary")
+            {
+                XmlElement descriptor = Element(document, "SecondarySignedDescriptor");
+                descriptor.ParentNode.RemoveChild(descriptor);
+            }
+            else if (scenario == "invalid-primary")
+                document = Parse(document.OuterXml.Replace(">subject<", ">tampered<"));
+
+            // Act
+            string token = scenario == "invalid-primary" ? document.OuterXml : fixture.SignPrimary(document);
+
+            // Assert
+            await fixture.AssertValidation(token, scenario != "invalid-primary", null);
+            if (scenario != "invalid-primary")
+            {
+                fixture.Handler.ValidateToken(token, fixture.Parameters(null), out SecurityToken validated);
+                Assert.Same(fixture.PrimaryKey, validated.SigningKey);
+                using var reader = XmlReader.Create(new StringReader(token), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+                fixture.Handler.ValidateToken(reader, fixture.Parameters(null), out validated);
+                Assert.Same(fixture.PrimaryKey, validated.SigningKey);
+            }
+        }
+
+        [Theory]
         [InlineData("empty-keys")]
         [InlineData("empty-algorithms")]
         [InlineData("wrong-key")]
         [InlineData("wrong-id")]
         [InlineData("jose-not-uri")]
-        public async Task PresentProof_AlwaysRequiresExplicitTrust(string scenario)
+        public async Task ConfiguredProof_AlwaysRequiresExplicitTrust(string scenario)
         {
             // Arrange
             using var fixture = new Fixture();
@@ -319,7 +353,6 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             using RSA wrongRsa = CreateRsa();
             switch (scenario)
             {
-                case "unconfigured": policy = null; break;
                 case "empty-keys": policy.SigningKeys.Clear(); break;
                 case "empty-algorithms": policy.ValidAlgorithms.Clear(); break;
                 case "wrong-key":
@@ -519,7 +552,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                 fixture.Handler.ValidateToken(absentReader, fixture.Parameters(fixture.Policy(true)), out _));
             using var presentReader = XmlReader.Create(new StringReader(present));
             Assert.Throws<SecurityTokenInvalidSignatureException>(() =>
-                fixture.Handler.ValidateToken(presentReader, fixture.Parameters(null), out _));
+                fixture.Handler.ValidateToken(presentReader, fixture.Parameters(new SecondarySignatureValidationParameters()), out _));
         }
 
         [Fact]

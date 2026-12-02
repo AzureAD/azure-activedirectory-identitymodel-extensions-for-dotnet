@@ -110,11 +110,14 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             CryptoProviderFactory cryptoProviderFactory, int maximumSize, string consumedId,
             SecurityToken securityToken, TimeProvider timeProvider, TimeSpan clockSkew)
         {
+            if (parameters is null)
+                return null;
+
             XmlTokenStream stream = assertion.XmlTokenStream;
             // Keep the existing primary-only path free of DOM construction and reserialization.
             if (stream == null || !stream.HasElementInNamespace(Namespace))
             {
-                if (parameters?.RequireSignature == true || assertion.SecondarySigningCredentials != null)
+                if (parameters.RequireSignature || assertion.SecondarySigningCredentials != null)
                     throw Invalid();
 
                 return null;
@@ -135,13 +138,13 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 XmlElement envelope = FindEnvelope(root);
                 if (envelope == null)
                 {
-                    if (parameters?.RequireSignature == true)
+                    if (parameters.RequireSignature)
                         throw Invalid();
 
                     return null;
                 }
 
-                if (parameters == null || parameters.SigningKeys.Count == 0 || parameters.ValidAlgorithms.Count == 0
+                if (parameters.SigningKeys.Count == 0 || parameters.ValidAlgorithms.Count == 0
                     || assertion.Signature == null || assertion.Id.Value != consumedId
                     || root.GetAttribute("ID") != consumedId)
                     throw Invalid();

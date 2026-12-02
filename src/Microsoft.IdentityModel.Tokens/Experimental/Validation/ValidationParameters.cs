@@ -126,7 +126,8 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
 
         /// <summary>
         /// Gets or sets secondary signature validation settings for the JWT and SAML2 proofs of concept.
-        /// Present secondary metadata is rejected if trusted keys and algorithms are not configured.
+        /// Defaults to null, which ignores secondary signature metadata.
+        /// When set, present secondary metadata is rejected if trusted keys and algorithms are not configured.
         /// </summary>
         public SecondarySignatureValidationParameters? SecondarySignatureValidationParameters { get; set; }
 

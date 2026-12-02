@@ -10,7 +10,8 @@ namespace Microsoft.IdentityModel.Tokens
 {
     /// <summary>
     /// Configures validation of a secondary JWT or SAML2 signature.
-    /// Secondary signatures are always validated when their token-format-specific metadata is present.
+    /// When these settings are configured, secondary signatures are always validated when their token-format-specific metadata is present.
+    /// If the enclosing validation parameters leave these settings null, secondary signature metadata is ignored.
     /// </summary>
     public class SecondarySignatureValidationParameters
     {

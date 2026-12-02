@@ -274,13 +274,16 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
         private ClaimsPrincipal ValidateToken(Saml2SecurityToken samlToken, string token, TokenValidationParameters validationParameters, out SecurityToken validatedToken)
         {
-            // A primary-signature delegate may return a different object, but cannot remove a proof from the input.
-            var secondarySource = validationParameters.SignatureValidator != null ? ReadSaml2Token(token) : samlToken;
-            var secondaryError = Saml2SecondarySignature.Validate(secondarySource.Assertion, validationParameters.SecondarySignatureValidationParameters,
-                validationParameters.CryptoProviderFactory, MaximumTokenSizeInBytes, samlToken.Assertion.Id.Value,
-                samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew);
-            if (secondaryError is not null)
-                throw LogExceptionMessage(secondaryError.GetException());
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+            {
+                // A primary-signature delegate may return a different object, but cannot remove a proof from the input.
+                var secondarySource = validationParameters.SignatureValidator != null ? ReadSaml2Token(token) : samlToken;
+                var secondaryError = Saml2SecondarySignature.Validate(secondarySource.Assertion, validationParameters.SecondarySignatureValidationParameters,
+                    validationParameters.CryptoProviderFactory, MaximumTokenSizeInBytes, samlToken.Assertion.Id.Value,
+                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew);
+                if (secondaryError is not null)
+                    throw LogExceptionMessage(secondaryError.GetException());
+            }
 
             ValidateConditions(samlToken, validationParameters);
             ValidateSubject(samlToken, validationParameters);

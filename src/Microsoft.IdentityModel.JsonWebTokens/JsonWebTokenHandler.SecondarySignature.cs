@@ -147,13 +147,16 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             TimeProvider timeProvider,
             TimeSpan clockSkew)
         {
+            if (parameters is null)
+                return null;
+
             bool present = token.HasPayloadClaim(SecondarySignatureClaimNames.Algorithm)
                 || token.HasPayloadClaim(SecondarySignatureClaimNames.KeyId)
                 || token.HasPayloadClaim(SecondarySignatureClaimNames.Signature);
             if (!present)
-                return parameters?.RequireSignature == true ? SecondarySignatureError("Required claims are missing.") : null;
+                return parameters.RequireSignature ? SecondarySignatureError("Required claims are missing.") : null;
 
-            if (parameters is null || parameters.SigningKeys.Count == 0 || parameters.ValidAlgorithms.Count == 0)
+            if (parameters.SigningKeys.Count == 0 || parameters.ValidAlgorithms.Count == 0)
                 return SecondarySignatureError("Trusted secondary keys and allowed algorithms must be configured.");
 
             if (!token.IsSigned)

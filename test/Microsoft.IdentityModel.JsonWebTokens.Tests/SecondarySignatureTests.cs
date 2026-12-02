@@ -266,7 +266,41 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
         }
 
         [Theory]
-        [InlineData("configuration")]
+        [InlineData("valid", false)]
+        [InlineData("valid", true)]
+        [InlineData("invalid-secondary", false)]
+        [InlineData("invalid-secondary", true)]
+        [InlineData("malformed-secondary", false)]
+        [InlineData("malformed-secondary", true)]
+        [InlineData("invalid-primary", false)]
+        [InlineData("invalid-primary", true)]
+        public async Task UnconfiguredSecondary_BothPipelines_ValidatesOnlyPrimary(string scenario, bool signatureLast)
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            var token = new JsonWebToken(handler.CreateToken(Descriptor()));
+            string payload = Base64UrlEncoder.Decode(token.EncodedPayload);
+            if (scenario == "invalid-secondary")
+            {
+                using var document = JsonDocument.Parse(payload);
+                payload = payload.Replace(document.RootElement.GetProperty(SecondarySignatureClaimNames.Signature).GetRawText(),
+                    "\"invalid-signature\"");
+            }
+            else if (scenario == "malformed-secondary")
+                payload = payload.Replace("\"xms_kid2\"", "\"missing-kid\"");
+            else if (scenario == "invalid-primary")
+                payload = payload.Replace("\"subject\"", "\"changed-subject\"");
+
+            // Act
+            string encoded = scenario == "invalid-primary"
+                ? token.EncodedHeader + "." + Base64UrlEncoder.Encode(payload) + "." + token.EncodedSignature
+                : handler.CreateToken(payload, Default.AsymmetricSigningCredentials);
+
+            // Assert
+            await AssertValidation(encoded, scenario != "invalid-primary", null, signatureLast);
+        }
+
+        [Theory]
         [InlineData("keys")]
         [InlineData("algorithm")]
         [InlineData("wrong-key")]
@@ -292,9 +326,6 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             IDictionary<string, object> headers = new Dictionary<string, object>();
             switch (scenario)
             {
-                case "configuration":
-                    secondary = null;
-                    break;
                 case "keys":
                     secondary.SigningKeys.Clear();
                     break;
