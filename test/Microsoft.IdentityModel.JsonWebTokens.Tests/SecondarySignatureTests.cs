@@ -301,6 +301,85 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
         }
 
         [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public async Task SecondaryFailure_BothPipelines_DoesNotConsumeReplayCache(bool signatureLast, bool useSignatureDelegate)
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            string token = handler.CreateToken(Descriptor());
+            var classicCache = new ReplayCache();
+            var resultCache = new ReplayCache();
+            var classic = ValidationUtils.CreateTokenValidationParameters();
+            classic.ValidateSignatureLast = signatureLast;
+            classic.ValidateTokenReplay = true;
+            classic.TokenReplayCache = classicCache;
+            classic.SecondarySignatureValidationParameters = SecondaryParameters(true);
+            classic.SecondarySignatureValidationParameters.SigningKeys.Clear();
+            if (useSignatureDelegate)
+                classic.SignatureValidator = (value, _) => handler.ReadJsonWebToken(value);
+
+            var resultBased = ValidationUtils.CreateValidationParameters();
+            resultBased.TokenReplayCache = resultCache;
+            resultBased.SecondarySignatureValidationParameters = SecondaryParameters(true);
+            resultBased.SecondarySignatureValidationParameters.SigningKeys.Clear();
+
+            // Act / Assert
+            TokenValidationResult classicResult = await handler.ValidateTokenAsync(token, classic);
+            var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, resultBased, new CallContext());
+            Assert.False(classicResult.IsValid);
+            Assert.IsType<SecurityTokenInvalidSignatureException>(classicResult.Exception);
+            Assert.False(result.Succeeded);
+            Assert.IsType<SignatureValidationError>(result.Error);
+            Assert.False(classicCache.TryFind(token));
+            Assert.False(resultCache.TryFind(token));
+
+            classic.SecondarySignatureValidationParameters.SigningKeys.Add(SecondaryCredentials.Key);
+            resultBased.SecondarySignatureValidationParameters.SigningKeys.Add(SecondaryCredentials.Key);
+            classicResult = await handler.ValidateTokenAsync(token, classic);
+            result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, resultBased, new CallContext());
+            Assert.True(classicResult.IsValid, classicResult.Exception?.ToString());
+            Assert.True(result.Succeeded, result.Succeeded ? null : result.Error.Message);
+            Assert.True(classicCache.TryFind(token));
+            Assert.True(resultCache.TryFind(token));
+
+            classicResult = await handler.ValidateTokenAsync(token, classic);
+            result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, resultBased, new CallContext());
+            Assert.False(classicResult.IsValid);
+            Assert.IsType<SecurityTokenReplayDetectedException>(classicResult.Exception);
+            Assert.False(result.Succeeded);
+            Assert.IsType<SecurityTokenReplayDetectedException>(result.Error.GetException());
+        }
+
+        [Fact]
+        public async Task OptionalSecondary_AbsentProof_StillEnforcesReplayDetection()
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            string token = handler.CreateToken(Descriptor(false));
+            var classicCache = new ReplayCache();
+            var resultCache = new ReplayCache();
+            var classic = ValidationUtils.CreateTokenValidationParameters();
+            classic.ValidateTokenReplay = true;
+            classic.TokenReplayCache = classicCache;
+            classic.SecondarySignatureValidationParameters = SecondaryParameters();
+            var resultBased = ValidationUtils.CreateValidationParameters();
+            resultBased.TokenReplayCache = resultCache;
+            resultBased.SecondarySignatureValidationParameters = SecondaryParameters();
+
+            // Act / Assert
+            Assert.True((await handler.ValidateTokenAsync(token, classic)).IsValid);
+            Assert.True((await ((IResultBasedValidation)handler).ValidateTokenAsync(token, resultBased, new CallContext())).Succeeded);
+            Assert.True(classicCache.TryFind(token));
+            Assert.True(resultCache.TryFind(token));
+            Assert.IsType<SecurityTokenReplayDetectedException>((await handler.ValidateTokenAsync(token, classic)).Exception);
+            var replay = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, resultBased, new CallContext());
+            Assert.False(replay.Succeeded);
+            Assert.IsType<SecurityTokenReplayDetectedException>(replay.Error.GetException());
+        }
+
+        [Theory]
         [InlineData("keys")]
         [InlineData("algorithm")]
         [InlineData("wrong-key")]
@@ -562,6 +641,15 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             // Assert
             Assert.Equal(withSignature, Base64UrlEncoder.Decode(new JsonWebToken(token).EncodedPayload));
             await AssertValidation(token, true, SecondaryParameters());
+        }
+
+        private sealed class ReplayCache : ITokenReplayCache
+        {
+            private readonly HashSet<string> _tokens = new HashSet<string>(StringComparer.Ordinal);
+
+            public bool TryAdd(string securityToken, DateTime expiresOn) => _tokens.Add(securityToken);
+
+            public bool TryFind(string securityToken) => _tokens.Contains(securityToken);
         }
     }
 }

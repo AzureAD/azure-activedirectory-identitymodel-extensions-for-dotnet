@@ -140,15 +140,19 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 bool resultWasRead = tokenValidationResult.HasValidOrExceptionWasRead;
                 bool isValid = tokenValidationResult.IsValid;
                 tokenValidationResult.HasValidOrExceptionWasRead = resultWasRead;
-                if (isValid)
+                if (isValid && validationParameters.SecondarySignatureValidationParameters is not null)
                 {
+                    var validatedToken = (JsonWebToken)tokenValidationResult.SecurityToken;
                     var secondaryError = ValidateSecondarySignature(
-                        (JsonWebToken)tokenValidationResult.SecurityToken,
+                        validatedToken,
                         validationParameters.SecondarySignatureValidationParameters,
                         validationParameters.CryptoProviderFactory,
                         validationParameters.TimeProvider, validationParameters.ClockSkew);
                     if (secondaryError is not null)
                         throw LogHelper.LogExceptionMessage(secondaryError.GetException());
+
+                    var expires = validatedToken.HasPayloadClaim(JwtRegisteredClaimNames.Exp) ? (DateTime?)validatedToken.ValidTo : null;
+                    Validators.ValidateTokenReplay(expires, validatedToken.EncodedToken, validationParameters);
                 }
 
                 return tokenValidationResult;
@@ -744,7 +748,9 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             Validators.ValidateAudience(jsonWebToken.Audiences, jsonWebToken, validationParameters);
             string issuer = await Validators.ValidateIssuerAsync(jsonWebToken.Issuer, jsonWebToken, validationParameters, configuration).ConfigureAwait(false);
 
-            Validators.ValidateTokenReplay(expires, jsonWebToken.EncodedToken, validationParameters);
+            // Defer replay-cache updates until secondary validation succeeds, so key refresh can retry a rejected token.
+            if (validationParameters.SecondarySignatureValidationParameters is null)
+                Validators.ValidateTokenReplay(expires, jsonWebToken.EncodedToken, validationParameters);
             if (validationParameters.ValidateActor && !string.IsNullOrWhiteSpace(jsonWebToken.Actor))
             {
                 // Infinite recursion should not occur here, as the JsonWebToken passed into this method is (1) constructed from a string
