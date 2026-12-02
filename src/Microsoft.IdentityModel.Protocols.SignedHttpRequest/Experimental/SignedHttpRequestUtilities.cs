@@ -4,8 +4,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.ObjectPool;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Logging;
 using Microsoft.IdentityModel.Tokens;
@@ -18,107 +20,7 @@ namespace Microsoft.IdentityModel.Protocols.SignedHttpRequest;
 /// </summary>
 public static partial class SignedHttpRequestUtilities
 {
-#nullable enable
-    private sealed class NoOpAlgorithmValidator : IAlgorithmValidator
-    {
-        public ValidationResult<string, ValidationError> ValidateAlgorithm(
-            string? algorithm,
-            SecurityToken securityToken,
-            ValidationParameters validationParameters,
-            CallContext callContext)
-        {
-            return algorithm ?? string.Empty;
-        }
-    }
-
-    private sealed class NoOpAudienceValidator : IAudienceValidator
-    {
-        public ValidationResult<string, ValidationError> ValidateAudience(
-            IList<string> tokenAudiences,
-            SecurityToken? securityToken,
-            ValidationParameters validationParameters,
-            CallContext callContext)
-        {
-            return "skipped";
-        }
-    }
-
-    private sealed class NoOpIssuerValidator : IIssuerValidator
-    {
-        public Task<ValidationResult<ValidatedIssuer, ValidationError>> ValidateIssuerAsync(
-            string issuer,
-            SecurityToken securityToken,
-            ValidationParameters validationParameters,
-            CallContext callContext,
-            CancellationToken cancellationToken)
-        {
-            return Task.FromResult(new ValidationResult<ValidatedIssuer, ValidationError>(
-                new ValidatedIssuer(issuer, IssuerValidationSource.NotValidated)));
-        }
-    }
-
-    private sealed class NoOpSignatureKeyValidator : ISignatureKeyValidator
-    {
-        public ValidationResult<ValidatedSignatureKey, ValidationError> ValidateSignatureKey(
-            SecurityKey signingKey,
-            SecurityToken securityToken,
-            ValidationParameters validationParameters,
-            CallContext callContext)
-        {
-            return new ValidatedSignatureKey(null, null, null);
-        }
-    }
-
-    private sealed class NoOpLifetimeValidator : ILifetimeValidator
-    {
-        public ValidationResult<ValidatedLifetime, ValidationError> ValidateLifetime(
-            DateTime? notBefore,
-            DateTime? expires,
-            SecurityToken? securityToken,
-            ValidationParameters validationParameters,
-            CallContext callContext)
-        {
-            return new ValidatedLifetime(notBefore, expires);
-        }
-    }
-
-    private sealed class NoOpSignatureValidator : ISignatureValidator
-    {
-        public ValidationResult<SecurityKey, ValidationError> ValidateSignature(
-            SecurityToken token,
-            ValidationParameters validationParameters,
-            BaseConfiguration? configuration,
-            CallContext callContext)
-        {
-            // A placeholder key satisfies the result contract; no signature is verified.
-            return new ValidationResult<SecurityKey, ValidationError>(new JsonWebKey());
-        }
-    }
-
-    private sealed class NoOpTokenReplayValidator : ITokenReplayValidator
-    {
-        public ValidationResult<DateTime?, ValidationError> ValidateTokenReplay(
-            DateTime? expirationTime,
-            string securityToken,
-            ValidationParameters validationParameters,
-            CallContext callContext)
-        {
-            return expirationTime;
-        }
-    }
-
-    private sealed class NoOpTokenTypeValidator : ITokenTypeValidator
-    {
-        public ValidationResult<ValidatedTokenType, ValidationError> ValidateTokenType(
-            string? type,
-            SecurityToken? securityToken,
-            ValidationParameters validationParameters,
-            CallContext callContext)
-        {
-            return new ValidatedTokenType("skipped", 0);
-        }
-    }
-#nullable restore
+    private static readonly ObjectPool<StringBuilder> s_pool = new DefaultObjectPoolProvider().CreateStringBuilderPool();
 
     internal static async Task<ValidationResult<JsonWebKey, ValidationError>> DecryptSymmetricPopKeyAsync(JsonWebTokenHandler jwtTokenHandler, string jwe, Experimental.SignedHttpRequestValidationContext signedHttpRequestValidationContext, CancellationToken cancellationToken)
     {
@@ -141,8 +43,8 @@ public static partial class SignedHttpRequestUtilities
         try
         {
             IEnumerable<SecurityKey> resolvedKeys;
-            if (signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.CnfDecryptionKeysResolverAsync != null)
-                resolvedKeys = await signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.CnfDecryptionKeysResolverAsync(jweJwt, cancellationToken).ConfigureAwait(false);
+            if (signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.CnfDecryptionKeysResolver != null)
+                resolvedKeys = await signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.CnfDecryptionKeysResolver.ResolveDecryptionKeysAsync(jweJwt, cancellationToken).ConfigureAwait(false);
             else
                 resolvedKeys = signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.CnfDecryptionKeys;
 
@@ -153,14 +55,26 @@ public static partial class SignedHttpRequestUtilities
                     Experimental.SignedHttpRequestValidationFailure.InvalidPopKey,
                     ValidationError.GetCurrentStackFrame());
 
-            decryptionKeyIds = string.Join(", ", decryptionKeys.Select(x => x?.KeyId ?? "Null"));
-            var tokenDecryptionParameters = new ValidationParameters()
+            var decryptionKeyIdsBuilder = s_pool.Get();
+            try
             {
-                IssuerValidatorAsync = new NoOpIssuerValidator(),
-                LifetimeValidator = new NoOpLifetimeValidator(),
-                AudienceValidator = new NoOpAudienceValidator(),
-                SignatureKeyValidator = new NoOpSignatureKeyValidator()
-            };
+                for (int i = 0; i < decryptionKeys.Count; i++)
+                {
+                    if (i > 0)
+                        decryptionKeyIdsBuilder.Append(", ");
+
+                    decryptionKeyIdsBuilder.Append(decryptionKeys[i]?.KeyId ?? "Null");
+                }
+
+                decryptionKeyIds = decryptionKeyIdsBuilder.ToString();
+            }
+            finally
+            {
+                s_pool.Return(decryptionKeyIdsBuilder);
+            }
+
+            var tokenDecryptionParameters = new ValidationParameters();
+
             foreach (SecurityKey decryptionKey in decryptionKeys)
                 tokenDecryptionParameters.DecryptionKeys.Add(decryptionKey);
 

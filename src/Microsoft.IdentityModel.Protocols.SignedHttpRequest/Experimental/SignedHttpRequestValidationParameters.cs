@@ -3,79 +3,12 @@
 
 using System;
 using System.Collections.Generic;
-using System.Net.Http;
 using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Logging;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Microsoft.IdentityModel.Protocols.SignedHttpRequest.Experimental;
-
-/// <summary>
-/// A delegate that will be called to retrieve a collection of <see cref="SecurityKey"/>s used for the 'cnf' claim decryption.
-/// </summary>
-/// <param name="jweCnf">A 'cnf' claim represented as a <see cref="SecurityToken"/>.</param>
-/// <param name="cancellationToken">Propagates notification that operations should be canceled.</param>
-/// <returns>A collection of cnf decryption keys.</returns>
-public delegate Task<IEnumerable<SecurityKey>> CnfDecryptionKeysResolverAsync(SecurityToken jweCnf, CancellationToken cancellationToken);
-
-/// <summary>
-/// A delegate that returns an HttpClient that will be used to retrieve a JWK Set while resolving a PoP key from a 'jku' claim.
-/// </summary>
-/// <returns>An HttpClient used to retrieve a JWK Set.</returns>
-public delegate HttpClient HttpClientProvider();
-
-/// <summary>
-/// A delegate that will take control over PoP key resolution, if set.
-/// </summary>
-/// <param name="validatedAccessToken">An access token ("at") that was already validated during the SignedHttpRequest validation process.</param>
-/// <param name="signedHttpRequest">A SignedHttpRequest.</param>
-/// <param name="signedHttpRequestValidationContext">A structure that wraps parameters needed for SignedHttpRequest validation.</param>
-/// <param name="cancellationToken">Propagates notification that operations should be canceled.></param>
-/// <returns>A resolved <see cref="SecurityKey"/>.</returns>
-public delegate Task<SecurityKey> PopKeyResolverAsync(SecurityToken validatedAccessToken, SecurityToken signedHttpRequest, SignedHttpRequestValidationContext signedHttpRequestValidationContext, CancellationToken cancellationToken);
-
-/// <summary>
-/// A delegate that will be called to resolve a <see cref="SecurityKey"/> from a 'cnf' claim that contains only the 'kid' claim.
-/// </summary>
-/// <param name="kid">KeyIdentifier value.</param>
-/// <param name="validatedAccessToken">An access token ("at") that was already validated during the SignedHttpRequest validation process.</param>
-/// <param name="signedHttpRequest">A SignedHttpRequest.</param> 
-/// <param name="signedHttpRequestValidationContext">A structure that wraps parameters needed for SignedHttpRequest validation.</param>
-/// <param name="cancellationToken">Propagates notification that operations should be canceled.</param>
-/// <returns>A resolved <see cref="SecurityKey"/>.</returns>
-/// <remarks>https://datatracker.ietf.org/doc/html/rfc7800#section-3.4</remarks>
-public delegate Task<SecurityKey> PopKeyResolverFromKeyIdAsync(string kid, SecurityToken validatedAccessToken, SecurityToken signedHttpRequest, SignedHttpRequestValidationContext signedHttpRequestValidationContext, CancellationToken cancellationToken);
-
-/// <summary>
-/// A delegate that will be called to check if SignedHttpRequest is replayed, if set.
-/// </summary>
-/// <param name="signedHttpRequest">A SignedHttpRequest which contains the 'nonce' claim to validate.</param>
-/// <param name="signedHttpRequestValidationContext">A structure that wraps parameters needed for SignedHttpRequest validation.</param>
-/// <param name="cancellationToken">Propagates notification that operations should be canceled.</param>
-/// <returns>Expected to throw an appropriate exception if SignedHttpRequest replay is detected.</returns>
-public delegate Task ReplayValidatorAsync(SecurityToken signedHttpRequest, SignedHttpRequestValidationContext signedHttpRequestValidationContext, CancellationToken cancellationToken);
-
-/// <summary>
-/// A delegate that will take control over SignedHttpRequest nonce validation, if set.
-/// </summary>
-/// <param name="key">the key use to validate server nonce.</param>
-/// <param name="signedHttpRequest">A SignedHttpRequest.</param>
-/// <param name="signedHttpRequestValidationContext">A structure that wraps parameters needed for SignedHttpRequest validation.</param>
-/// <param name="cancellationToken">Propagates notification that operations should be canceled.</param>
-/// <returns>Expected to throw an appropriate exception if SignedHttpRequest replay is detected.</returns>
-public delegate bool NonceValidatorAsync(SecurityKey key, SecurityToken signedHttpRequest, SignedHttpRequestValidationContext signedHttpRequestValidationContext, CancellationToken cancellationToken);
-
-/// <summary>
-/// A delegate that will take control over SignedHttpRequest signature validation, if set.
-/// </summary>
-/// <param name="popKey">A resolved PoP key.</param>
-/// <param name="signedHttpRequest">A SignedHttpRequest.</param>
-/// <param name="signedHttpRequestValidationContext">A structure that wraps parameters needed for SignedHttpRequest validation.</param>
-/// <param name="cancellationToken">Propagates notification that operations should be canceled.</param>
-/// <returns>A <see cref="SecurityKey"/> used to validate a signature of the <paramref name="signedHttpRequest"/>, otherwise expected to throw an appropriate exception.</returns>
-public delegate Task<SecurityKey> SignatureValidatorAsync(SecurityKey popKey, SecurityToken signedHttpRequest, SignedHttpRequestValidationContext signedHttpRequestValidationContext, CancellationToken cancellationToken);
 
 /// <summary>
 /// Defines a set of parameters that are used by a <see cref="SignedHttpRequestHandler"/> when validating a SignedHttpRequest.
@@ -137,9 +70,9 @@ public class SignedHttpRequestValidationParameters
     public IEnumerable<SecurityKey> CnfDecryptionKeys { get; set; }
 
     /// <summary>
-    /// Gets or sets the <see cref="CnfDecryptionKeysResolverAsync"/> delegate.
+    /// Gets or sets the <see cref="ICnfDecryptionKeysResolver"/> used to resolve 'cnf' decryption keys.
     /// </summary>
-    public CnfDecryptionKeysResolverAsync CnfDecryptionKeysResolverAsync { get; set; }
+    public ICnfDecryptionKeysResolver CnfDecryptionKeysResolver { get; set; }
 
     /// <summary>
     /// Default value for the <see cref="SignedHttpRequestLifetime"/>.
@@ -147,25 +80,25 @@ public class SignedHttpRequestValidationParameters
     public static readonly TimeSpan DefaultSignedHttpRequestLifetime = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// Gets or sets the <see cref="HttpClientProvider"/> delegate.
+    /// Gets or sets the <see cref="IHttpClientProvider"/> used to retrieve a JWK Set.
     /// </summary>
     /// <remarks>https://datatracker.ietf.org/doc/html/rfc7800#section-3.5</remarks>
-    public HttpClientProvider HttpClientProvider { get; set; }
+    public IHttpClientProvider HttpClientProvider { get; set; }
 
     /// <summary>
-    /// Gets or sets the <see cref="NonceValidatorAsync"/> delegate.
+    /// Gets or sets the <see cref="INonceValidator"/> used to validate the nonce.
     /// </summary>
-    public NonceValidatorAsync NonceValidatorAsync { get; set; }
+    public INonceValidator NonceValidator { get; set; }
 
     /// <summary>
-    /// Gets or sets the <see cref="PopKeyResolverAsync"/> delegate.
+    /// Gets or sets the <see cref="IPopKeyResolver"/> used to resolve the PoP key.
     /// </summary>
-    public PopKeyResolverAsync PopKeyResolverAsync { get; set; }
+    public IPopKeyResolver PopKeyResolver { get; set; }
 
     /// <summary>
-    /// Gets or sets the <see cref="PopKeyResolverFromKeyIdAsync"/> delegate.
+    /// Gets or sets the <see cref="IPopKeyResolverFromKeyId"/> used to resolve the PoP key by key identifier.
     /// </summary>
-    public PopKeyResolverFromKeyIdAsync PopKeyResolverFromKeyIdAsync { get; set; }
+    public IPopKeyResolverFromKeyId PopKeyResolverFromKeyId { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether TLS is required when obtaining a JWK set using the 'jku' claim.
@@ -193,14 +126,14 @@ public class SignedHttpRequestValidationParameters
     }
 
     /// <summary>
-    /// Gets or sets the <see cref="ReplayValidatorAsync"/> delegate.
+    /// Gets or sets the <see cref="IReplayValidator"/> used to validate replay.
     /// </summary>
-    public ReplayValidatorAsync ReplayValidatorAsync { get; set; }
+    public IReplayValidator ReplayValidator { get; set; }
 
     /// <summary>
-    /// Gets or sets the <see cref="SignatureValidatorAsync"/> delegate.
+    /// Gets or sets the <see cref="ISignatureValidator"/> used to validate the signature.
     /// </summary>
-    public SignatureValidatorAsync SignatureValidatorAsync { get; set; }
+    public ISignatureValidator SignatureValidator { get; set; }
 
     /// <summary>
     /// Gets or sets the <see cref="TokenHandler"/> to AccessToken inside the SignedHttpRequest.

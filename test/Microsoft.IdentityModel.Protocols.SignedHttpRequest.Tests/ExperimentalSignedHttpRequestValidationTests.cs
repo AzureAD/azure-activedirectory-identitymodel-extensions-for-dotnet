@@ -15,6 +15,7 @@ using Microsoft.IdentityModel.Tokens.Experimental;
 using Moq;
 using Newtonsoft.Json.Linq;
 using Xunit;
+using Experimental = Microsoft.IdentityModel.Protocols.SignedHttpRequest.Experimental;
 using ExperimentalContext = Microsoft.IdentityModel.Protocols.SignedHttpRequest.Experimental.SignedHttpRequestValidationContext;
 
 namespace Microsoft.IdentityModel.Protocols.SignedHttpRequest.Tests;
@@ -132,7 +133,7 @@ public class ExperimentalSignedHttpRequestValidationTests
                 context.AccessTokenValidationParameters.DecryptionKeys.Clear();
                 break;
             case "Nonce":
-                context.SignedHttpRequestValidationParameters.NonceValidatorAsync = (_, _, _, _) => false;
+                context.SignedHttpRequestValidationParameters.NonceValidator = Mock.Of<Experimental.INonceValidator>();
                 break;
             case "Method":
                 context.HttpRequestData.Method = "POST";
@@ -172,7 +173,7 @@ public class ExperimentalSignedHttpRequestValidationTests
     }
 
     [Fact]
-    public async Task RequestValidationPassesContextAndCancellationToDelegatesInOrder()
+    public async Task RequestValidationPassesContextAndCancellationToInterfacesInOrder()
     {
         // Arrange
         var handler = new SignedHttpRequestHandler();
@@ -181,7 +182,10 @@ public class ExperimentalSignedHttpRequestValidationTests
         var calls = new List<string>();
         SecurityKey expectedKey = SignedHttpRequestTestUtils.DefaultSigningCredentials.Key;
         JsonWebToken resolvedRequest = null;
-        context.SignedHttpRequestValidationParameters.PopKeyResolverAsync = (accessToken, request, receivedContext, cancellationToken) =>
+        var popKeyResolver = new Mock<Experimental.IPopKeyResolver>(MockBehavior.Strict);
+        popKeyResolver.Setup(resolver => resolver.ResolvePopKeyAsync(
+            It.IsAny<SecurityToken>(), It.IsAny<SecurityToken>(), It.IsAny<ExperimentalContext>(), It.IsAny<CancellationToken>()))
+            .Returns((SecurityToken accessToken, SecurityToken request, ExperimentalContext receivedContext, CancellationToken cancellationToken) =>
         {
             Assert.Equal(Default.Issuer, Assert.IsType<JsonWebToken>(accessToken).Issuer);
             resolvedRequest = Assert.IsType<JsonWebToken>(request);
@@ -190,8 +194,12 @@ public class ExperimentalSignedHttpRequestValidationTests
             Assert.Equal(cancellationSource.Token, cancellationToken);
             calls.Add("pop");
             return Task.FromResult(expectedKey);
-        };
-        context.SignedHttpRequestValidationParameters.SignatureValidatorAsync = (key, request, receivedContext, cancellationToken) =>
+        });
+        context.SignedHttpRequestValidationParameters.PopKeyResolver = popKeyResolver.Object;
+        var signatureValidator = new Mock<Experimental.ISignatureValidator>(MockBehavior.Strict);
+        signatureValidator.Setup(validator => validator.ValidateSignatureAsync(
+            It.IsAny<SecurityKey>(), It.IsAny<SecurityToken>(), It.IsAny<ExperimentalContext>(), It.IsAny<CancellationToken>()))
+            .Returns((SecurityKey key, SecurityToken request, ExperimentalContext receivedContext, CancellationToken cancellationToken) =>
         {
             Assert.Same(expectedKey, key);
             Assert.Same(resolvedRequest, request);
@@ -199,8 +207,12 @@ public class ExperimentalSignedHttpRequestValidationTests
             Assert.Equal(cancellationSource.Token, cancellationToken);
             calls.Add("signature");
             return Task.FromResult(key);
-        };
-        context.SignedHttpRequestValidationParameters.NonceValidatorAsync = (key, request, receivedContext, cancellationToken) =>
+        });
+        context.SignedHttpRequestValidationParameters.SignatureValidator = signatureValidator.Object;
+        var nonceValidator = new Mock<Experimental.INonceValidator>(MockBehavior.Strict);
+        nonceValidator.Setup(validator => validator.ValidateNonce(
+            It.IsAny<SecurityKey>(), It.IsAny<SecurityToken>(), It.IsAny<ExperimentalContext>(), It.IsAny<CancellationToken>()))
+            .Returns((SecurityKey key, SecurityToken request, ExperimentalContext receivedContext, CancellationToken cancellationToken) =>
         {
             Assert.Same(expectedKey, key);
             Assert.Same(resolvedRequest, request);
@@ -208,15 +220,20 @@ public class ExperimentalSignedHttpRequestValidationTests
             Assert.Equal(cancellationSource.Token, cancellationToken);
             calls.Add("nonce");
             return true;
-        };
-        context.SignedHttpRequestValidationParameters.ReplayValidatorAsync = (request, receivedContext, cancellationToken) =>
+        });
+        context.SignedHttpRequestValidationParameters.NonceValidator = nonceValidator.Object;
+        var replayValidator = new Mock<Experimental.IReplayValidator>(MockBehavior.Strict);
+        replayValidator.Setup(validator => validator.ValidateReplayAsync(
+            It.IsAny<SecurityToken>(), It.IsAny<ExperimentalContext>(), It.IsAny<CancellationToken>()))
+            .Returns((SecurityToken request, ExperimentalContext receivedContext, CancellationToken cancellationToken) =>
         {
             Assert.Same(resolvedRequest, request);
             Assert.Same(context, receivedContext);
             Assert.Equal(cancellationSource.Token, cancellationToken);
             calls.Add("replay");
             return Task.CompletedTask;
-        };
+        });
+        context.SignedHttpRequestValidationParameters.ReplayValidator = replayValidator.Object;
 
         // Act
         var result = await handler.ValidateSignedHttpRequestAsync(context, cancellationSource.Token);
@@ -229,6 +246,32 @@ public class ExperimentalSignedHttpRequestValidationTests
     }
 
     [Fact]
+    public async Task KeyIdResolverReceivesTokensContextAndCancellation()
+    {
+        // Arrange
+        var handler = new SignedHttpRequestHandler();
+        ExperimentalContext context = CreateRoundtripContext(handler, "Rsa");
+        var request = new JsonWebToken(context.SignedHttpRequest);
+        var accessToken = new JsonWebToken(request.GetPayloadValue<string>(SignedHttpRequestClaimTypes.At));
+        using var cancellationSource = new CancellationTokenSource();
+        SecurityKey expectedKey = SignedHttpRequestTestUtils.DefaultSigningCredentials.Key;
+        var resolver = new Mock<Experimental.IPopKeyResolverFromKeyId>(MockBehavior.Strict);
+        resolver.Setup(resolver => resolver.ResolvePopKeyFromKeyIdAsync(
+            "key-id", accessToken, request, context, cancellationSource.Token)).ReturnsAsync(expectedKey);
+        context.SignedHttpRequestValidationParameters.PopKeyResolverFromKeyId = resolver.Object;
+
+        // Act
+        var result = await handler.ResolvePopKeyFromKeyIdentifierAsync(
+            "key-id", request, accessToken, context, cancellationSource.Token);
+
+        // Assert
+        Assert.True(result.Succeeded, result.Error?.Message);
+        Assert.Same(expectedKey, result.Result);
+        resolver.Verify(resolver => resolver.ResolvePopKeyFromKeyIdAsync(
+            "key-id", accessToken, request, context, cancellationSource.Token), Times.Once);
+    }
+
+    [Fact]
     public async Task SignedHttpRequestReplayValidationReturnsError()
     {
         // Arrange
@@ -237,13 +280,16 @@ public class ExperimentalSignedHttpRequestValidationTests
         ExperimentalContext secondContext = CreateRoundtripContext(handler, "Rsa");
         var nonceCache = new HashSet<string>();
         var replayException = new InvalidOperationException("Replay detected.");
-        firstContext.SignedHttpRequestValidationParameters.ReplayValidatorAsync = (request, _, _) =>
+        var replayValidator = new Mock<Experimental.IReplayValidator>(MockBehavior.Strict);
+        replayValidator.Setup(validator => validator.ValidateReplayAsync(
+            It.IsAny<SecurityToken>(), It.IsAny<ExperimentalContext>(), It.IsAny<CancellationToken>()))
+            .Returns((SecurityToken request, ExperimentalContext _, CancellationToken _) =>
         {
             string nonce = Assert.IsType<JsonWebToken>(request).GetPayloadValue<string>(SignedHttpRequestClaimTypes.Nonce);
             return nonceCache.Add(nonce) ? Task.CompletedTask : Task.FromException(replayException);
-        };
-        secondContext.SignedHttpRequestValidationParameters.ReplayValidatorAsync =
-            firstContext.SignedHttpRequestValidationParameters.ReplayValidatorAsync;
+        });
+        firstContext.SignedHttpRequestValidationParameters.ReplayValidator = replayValidator.Object;
+        secondContext.SignedHttpRequestValidationParameters.ReplayValidator = replayValidator.Object;
 
         // Act
         var firstResult = await handler.ValidateSignedHttpRequestAsync(firstContext, CancellationToken.None);
@@ -276,7 +322,9 @@ public class ExperimentalSignedHttpRequestValidationTests
         using var httpClient = HttpResponseMessageUtils.SetupHttpClientThatReturns(new JObject { ["keys"] = keys }.ToString());
         context.SignedHttpRequestValidationParameters.AllowResolvingPopKeyFromJku = true;
         context.SignedHttpRequestValidationParameters.AllowedDomainsForJkuRetrieval.Add("contoso.com");
-        context.SignedHttpRequestValidationParameters.HttpClientProvider = () => httpClient;
+        var httpClientProvider = new Mock<Experimental.IHttpClientProvider>(MockBehavior.Strict);
+        httpClientProvider.Setup(provider => provider.GetHttpClient()).Returns(httpClient);
+        context.SignedHttpRequestValidationParameters.HttpClientProvider = httpClientProvider.Object;
         var cnf = new Cnf { Kid = multipleKeys ? expectedJwk["kid"].ToString() : null };
 
         // Act
@@ -544,13 +592,18 @@ public class ExperimentalSignedHttpRequestValidationTests
         using var cancellationSource = new CancellationTokenSource();
         bool resolverCalled = false;
         if (useResolver)
-            context.SignedHttpRequestValidationParameters.CnfDecryptionKeysResolverAsync = (token, cancellationToken) =>
+        {
+            var resolver = new Mock<Experimental.ICnfDecryptionKeysResolver>(MockBehavior.Strict);
+            resolver.Setup(resolver => resolver.ResolveDecryptionKeysAsync(It.IsAny<SecurityToken>(), It.IsAny<CancellationToken>()))
+                .Returns((SecurityToken token, CancellationToken cancellationToken) =>
             {
                 Assert.Equal(jwe, Assert.IsType<JsonWebToken>(token).EncodedToken);
                 Assert.Equal(cancellationSource.Token, cancellationToken);
                 resolverCalled = true;
                 return Task.FromResult<IEnumerable<SecurityKey>>(keys);
-            };
+            });
+            context.SignedHttpRequestValidationParameters.CnfDecryptionKeysResolver = resolver.Object;
+        }
         else
             context.SignedHttpRequestValidationParameters.CnfDecryptionKeys = keys;
 
@@ -562,6 +615,70 @@ public class ExperimentalSignedHttpRequestValidationTests
         Assert.Equal(useResolver, resolverCalled);
         Assert.Equal(JsonWebAlgorithmsKeyTypes.Octet, result.Result.Kty);
         Assert.Equal(KeyingMaterial.DefaultSymmetricKeyBytes_256, Base64UrlEncoder.DecodeBytes(result.Result.K));
+    }
+
+    [Theory]
+    [InlineData(false, 8)]
+    [InlineData(true, 8)]
+    [InlineData(false, 2048)]
+    public async Task DecryptSymmetricPopKeyDoesNotRetainPreviousKeyIds(bool keyIdThrows, int firstKeyIdLength)
+    {
+        // Arrange
+        string jwe = SignedHttpRequestTestUtils.EncryptToken("not-json");
+        string firstKeyId = new string('x', firstKeyIdLength);
+        var firstKey = new SymmetricSecurityKey(((SymmetricSecurityKey)SignedHttpRequestTestUtils.DefaultEncryptingCredentials.Key).Key)
+        {
+            KeyId = firstKeyId
+        };
+        var context = new ExperimentalContext("request", new HttpRequestData(), new ValidationParameters());
+        var exception = new InvalidOperationException("Key ID failed.");
+        var throwingKey = new Mock<SecurityKey>();
+        throwingKey.SetupGet(key => key.KeyId).Throws(exception);
+        context.SignedHttpRequestValidationParameters.CnfDecryptionKeys = keyIdThrows
+            ? new SecurityKey[] { firstKey, throwingKey.Object }
+            : new SecurityKey[] { firstKey };
+
+        // Act
+        var firstResult = await SignedHttpRequestUtilities.DecryptSymmetricPopKeyAsync(new JsonWebTokenHandler(), jwe, context, CancellationToken.None);
+        var secondKey = new SymmetricSecurityKey(firstKey.Key) { KeyId = "second-key" };
+        context.SignedHttpRequestValidationParameters.CnfDecryptionKeys = new[] { secondKey };
+        var secondResult = await SignedHttpRequestUtilities.DecryptSymmetricPopKeyAsync(new JsonWebTokenHandler(), jwe, context, CancellationToken.None);
+
+        // Assert
+        ValidationError firstError = GetError(firstResult);
+        Assert.Contains("IDX23018", firstError.Message);
+        Assert.Contains($"Decryption keys used: '{(keyIdThrows ? string.Empty : firstKeyId)}'", firstError.Message);
+        if (keyIdThrows)
+            Assert.Same(exception, firstError.InnerException);
+
+        ValidationError secondError = GetError(secondResult);
+        Assert.Contains("IDX23018", secondError.Message);
+        Assert.Contains("Decryption keys used: 'second-key'", secondError.Message);
+        Assert.DoesNotContain(firstKeyId, secondError.Message);
+    }
+
+    [Fact]
+    public async Task DecryptSymmetricPopKeyConcurrentCallsKeepKeyIdsIsolated()
+    {
+        // Arrange
+        string jwe = SignedHttpRequestTestUtils.EncryptToken("not-json");
+        byte[] keyBytes = ((SymmetricSecurityKey)SignedHttpRequestTestUtils.DefaultEncryptingCredentials.Key).Key;
+
+        // Act
+        Task[] tasks = Enumerable.Range(0, 16).Select(index => Task.Run(async () =>
+        {
+            string keyId = $"key-{index}";
+            var context = new ExperimentalContext("request", new HttpRequestData(), new ValidationParameters());
+            context.SignedHttpRequestValidationParameters.CnfDecryptionKeys =
+                new[] { new SymmetricSecurityKey(keyBytes) { KeyId = keyId } };
+            var result = await SignedHttpRequestUtilities.DecryptSymmetricPopKeyAsync(new JsonWebTokenHandler(), jwe, context, CancellationToken.None);
+
+            // Assert
+            ValidationError error = GetError(result);
+            Assert.Contains("IDX23018", error.Message);
+            Assert.Contains($"Decryption keys used: '{keyId}'", error.Message);
+        })).ToArray();
+        await Task.WhenAll(tasks);
     }
 
     [Theory]
@@ -596,8 +713,10 @@ public class ExperimentalSignedHttpRequestValidationTests
                 break;
             case "ResolverThrows":
             case "ResolverCanceled":
-                context.SignedHttpRequestValidationParameters.CnfDecryptionKeysResolverAsync = (_, _) =>
-                    Task.FromException<IEnumerable<SecurityKey>>(exception);
+                var resolver = new Mock<Experimental.ICnfDecryptionKeysResolver>(MockBehavior.Strict);
+                resolver.Setup(resolver => resolver.ResolveDecryptionKeysAsync(It.IsAny<SecurityToken>(), It.IsAny<CancellationToken>()))
+                    .Returns(Task.FromException<IEnumerable<SecurityKey>>(exception));
+                context.SignedHttpRequestValidationParameters.CnfDecryptionKeysResolver = resolver.Object;
                 break;
             case "EnumerationThrows":
                 context.SignedHttpRequestValidationParameters.CnfDecryptionKeys =
@@ -647,7 +766,9 @@ public class ExperimentalSignedHttpRequestValidationTests
             SignedHttpRequestTestUtils.DefaultEncodedAccessToken, new HttpRequestData(), new ValidationParameters());
         context.SignedHttpRequestValidationParameters.AllowResolvingPopKeyFromJku = true;
         context.SignedHttpRequestValidationParameters.AllowedDomainsForJkuRetrieval.Add("contoso.com");
-        context.SignedHttpRequestValidationParameters.HttpClientProvider = () => httpClient;
+        var httpClientProvider = new Mock<Experimental.IHttpClientProvider>(MockBehavior.Strict);
+        httpClientProvider.Setup(provider => provider.GetHttpClient()).Returns(httpClient);
+        context.SignedHttpRequestValidationParameters.HttpClientProvider = httpClientProvider.Object;
 
         // Act
         var result = await handler.ResolvePopKeyFromJkuAsync("https://contoso.com/keys", new Cnf { Kid = kid }, context, CancellationToken.None);
@@ -664,19 +785,37 @@ public class ExperimentalSignedHttpRequestValidationTests
     [InlineData("KeyId", "IDX23040", typeof(SignedHttpRequestInvalidPopKeyException))]
     [InlineData("HttpClient", "IDX23022", typeof(SignedHttpRequestInvalidPopKeyException))]
     [InlineData("Nonce", "IDX23036", typeof(SignedHttpRequestInvalidNonceClaimException))]
-    public async Task DelegateExceptionsReturnValidationErrors(string scenario, string diagnostic, Type exceptionType)
+    public async Task InterfaceExceptionsReturnValidationErrors(string scenario, string diagnostic, Type exceptionType)
     {
         // Arrange
         var handler = new SignedHttpRequestHandler();
-        var exception = new InvalidOperationException("Delegate failed.");
+        var exception = new InvalidOperationException("Interface implementation failed.");
         var context = new ExperimentalContext(
             SignedHttpRequestTestUtils.DefaultEncodedAccessToken, new HttpRequestData(), new ValidationParameters());
         var parameters = context.SignedHttpRequestValidationParameters;
-        parameters.SignatureValidatorAsync = (_, _, _, _) => Task.FromException<SecurityKey>(exception);
-        parameters.PopKeyResolverAsync = (_, _, _, _) => Task.FromException<SecurityKey>(exception);
-        parameters.PopKeyResolverFromKeyIdAsync = (_, _, _, _, _) => Task.FromException<SecurityKey>(exception);
-        parameters.HttpClientProvider = () => throw exception;
-        parameters.NonceValidatorAsync = (_, _, _, _) => throw exception;
+        var signatureValidator = new Mock<Experimental.ISignatureValidator>(MockBehavior.Strict);
+        signatureValidator.Setup(validator => validator.ValidateSignatureAsync(
+            It.IsAny<SecurityKey>(), It.IsAny<SecurityToken>(), It.IsAny<ExperimentalContext>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.FromException<SecurityKey>(exception));
+        parameters.SignatureValidator = signatureValidator.Object;
+        var popKeyResolver = new Mock<Experimental.IPopKeyResolver>(MockBehavior.Strict);
+        popKeyResolver.Setup(resolver => resolver.ResolvePopKeyAsync(
+            It.IsAny<SecurityToken>(), It.IsAny<SecurityToken>(), It.IsAny<ExperimentalContext>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.FromException<SecurityKey>(exception));
+        parameters.PopKeyResolver = popKeyResolver.Object;
+        var keyIdResolver = new Mock<Experimental.IPopKeyResolverFromKeyId>(MockBehavior.Strict);
+        keyIdResolver.Setup(resolver => resolver.ResolvePopKeyFromKeyIdAsync(
+            It.IsAny<string>(), It.IsAny<SecurityToken>(), It.IsAny<SecurityToken>(), It.IsAny<ExperimentalContext>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.FromException<SecurityKey>(exception));
+        parameters.PopKeyResolverFromKeyId = keyIdResolver.Object;
+        var httpClientProvider = new Mock<Experimental.IHttpClientProvider>(MockBehavior.Strict);
+        httpClientProvider.Setup(provider => provider.GetHttpClient()).Throws(exception);
+        parameters.HttpClientProvider = httpClientProvider.Object;
+        var nonceValidator = new Mock<Experimental.INonceValidator>(MockBehavior.Strict);
+        nonceValidator.Setup(validator => validator.ValidateNonce(
+            It.IsAny<SecurityKey>(), It.IsAny<SecurityToken>(), It.IsAny<ExperimentalContext>(), It.IsAny<CancellationToken>()))
+            .Throws(exception);
+        parameters.NonceValidator = nonceValidator.Object;
 
         // Act
         ValidationError error = scenario switch
@@ -700,14 +839,20 @@ public class ExperimentalSignedHttpRequestValidationTests
     [InlineData(false)]
     [InlineData(true)]
     [InlineData(null)]
-    public void NonceValidationReturnsDelegateOutcome(bool? accepted)
+    public void NonceValidationReturnsInterfaceOutcome(bool? accepted)
     {
         // Arrange
         var handler = new SignedHttpRequestHandler();
         var context = new ExperimentalContext(
             SignedHttpRequestTestUtils.DefaultEncodedAccessToken, new HttpRequestData(), new ValidationParameters());
         if (accepted.HasValue)
-            context.SignedHttpRequestValidationParameters.NonceValidatorAsync = (_, _, _, _) => accepted.Value;
+        {
+            var nonceValidator = new Mock<Experimental.INonceValidator>(MockBehavior.Strict);
+            nonceValidator.Setup(validator => validator.ValidateNonce(
+                It.IsAny<SecurityKey>(), It.IsAny<SecurityToken>(), It.IsAny<ExperimentalContext>(), It.IsAny<CancellationToken>()))
+                .Returns(accepted.Value);
+            context.SignedHttpRequestValidationParameters.NonceValidator = nonceValidator.Object;
+        }
 
         // Act
         var result = handler.ValidateNonceAsync(null, null, context, CancellationToken.None);
@@ -770,7 +915,10 @@ public class ExperimentalSignedHttpRequestValidationTests
         var token = new JsonWebToken(context.SignedHttpRequest);
         using var cancellationSource = new CancellationTokenSource();
         int replayCalls = 0;
-        context.SignedHttpRequestValidationParameters.ReplayValidatorAsync = (request, receivedContext, cancellationToken) =>
+        var replayValidator = new Mock<Experimental.IReplayValidator>(MockBehavior.Strict);
+        replayValidator.Setup(validator => validator.ValidateReplayAsync(
+            It.IsAny<SecurityToken>(), It.IsAny<ExperimentalContext>(), It.IsAny<CancellationToken>()))
+            .Returns((SecurityToken request, ExperimentalContext receivedContext, CancellationToken cancellationToken) =>
         {
             Assert.Same(token, request);
             Assert.Same(context, receivedContext);
@@ -778,7 +926,8 @@ public class ExperimentalSignedHttpRequestValidationTests
             Assert.Equal(cancellationSource.Token, cancellationToken);
             replayCalls++;
             return Task.CompletedTask;
-        };
+        });
+        context.SignedHttpRequestValidationParameters.ReplayValidator = replayValidator.Object;
 
         // Act
         var result = await handler.ValidateSignedHttpRequestPayloadAsync(token, context, cancellationSource.Token);
@@ -967,7 +1116,11 @@ public class ExperimentalSignedHttpRequestValidationTests
         var token = new JsonWebToken(CreateToken("{}"));
         var context = new ExperimentalContext(token.EncodedToken, new HttpRequestData(), new ValidationParameters());
         var exception = new InvalidOperationException("Replay detected.");
-        context.SignedHttpRequestValidationParameters.ReplayValidatorAsync = (_, _, _) => Task.FromException(exception);
+        var replayValidator = new Mock<Experimental.IReplayValidator>(MockBehavior.Strict);
+        replayValidator.Setup(validator => validator.ValidateReplayAsync(
+            It.IsAny<SecurityToken>(), It.IsAny<ExperimentalContext>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.FromException(exception));
+        context.SignedHttpRequestValidationParameters.ReplayValidator = replayValidator.Object;
 
         // Act
         var result = await handler.ValidateSignedHttpRequestPayloadAsync(token, context, CancellationToken.None);
@@ -1076,8 +1229,16 @@ public class ExperimentalSignedHttpRequestValidationTests
         // Arrange
         var handler = new ValidAccessTokenHandler();
         var context = new ExperimentalContext(CreateToken("{\"at\":\"access-token\"}"), new HttpRequestData(), new ValidationParameters());
-        context.SignedHttpRequestValidationParameters.PopKeyResolverAsync = (_, _, _, _) => Task.FromResult<SecurityKey>(KeyingMaterial.RsaSecurityKey_2048);
-        context.SignedHttpRequestValidationParameters.SignatureValidatorAsync = (key, _, _, _) => Task.FromResult(key);
+        var popKeyResolver = new Mock<Experimental.IPopKeyResolver>(MockBehavior.Strict);
+        popKeyResolver.Setup(resolver => resolver.ResolvePopKeyAsync(
+            It.IsAny<SecurityToken>(), It.IsAny<SecurityToken>(), It.IsAny<ExperimentalContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(KeyingMaterial.RsaSecurityKey_2048);
+        context.SignedHttpRequestValidationParameters.PopKeyResolver = popKeyResolver.Object;
+        var signatureValidator = new Mock<Experimental.ISignatureValidator>(MockBehavior.Strict);
+        signatureValidator.Setup(validator => validator.ValidateSignatureAsync(
+            It.IsAny<SecurityKey>(), It.IsAny<SecurityToken>(), It.IsAny<ExperimentalContext>(), It.IsAny<CancellationToken>()))
+            .Returns((SecurityKey key, SecurityToken _, ExperimentalContext _, CancellationToken _) => Task.FromResult(key));
+        context.SignedHttpRequestValidationParameters.SignatureValidator = signatureValidator.Object;
 
         // Act
         var result = await handler.ValidateSignedHttpRequestAsync(context, CancellationToken.None);

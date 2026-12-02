@@ -117,7 +117,7 @@ public partial class SignedHttpRequestHandler
     /// <returns>A validation result containing the validated request or a <see cref="ValidationError"/>.</returns>
     /// <remarks>
     /// The library doesn't provide caching logic for replay validation.
-    /// Use <see cref="Experimental.SignedHttpRequestValidationParameters.ReplayValidatorAsync"/> for replay validation.
+    /// Use <see cref="Experimental.SignedHttpRequestValidationParameters.ReplayValidator"/> for replay validation.
     /// </remarks>
     protected internal virtual async Task<ValidationResult<SecurityToken, ValidationError>> ValidateSignedHttpRequestPayloadAsync(SecurityToken signedHttpRequest, Experimental.SignedHttpRequestValidationContext signedHttpRequestValidationContext, CancellationToken cancellationToken)
     {
@@ -135,11 +135,11 @@ public partial class SignedHttpRequestHandler
 
         Experimental.SignedHttpRequestValidationParameters validationParameters = signedHttpRequestValidationContext.SignedHttpRequestValidationParameters;
 
-        if (validationParameters.ReplayValidatorAsync is not null)
+        if (validationParameters.ReplayValidator is not null)
         {
             try
             {
-                await validationParameters.ReplayValidatorAsync(jwtSignedHttpRequest, signedHttpRequestValidationContext, cancellationToken).ConfigureAwait(false);
+                await validationParameters.ReplayValidator.ValidateReplayAsync(jwtSignedHttpRequest, signedHttpRequestValidationContext, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -560,11 +560,11 @@ public partial class SignedHttpRequestHandler
     /// <returns>A PoP <see cref="SecurityKey"/> that validates signature of the <paramref name="signedHttpRequest"/>.</returns>
     internal virtual async Task<ValidationResult<SecurityKey, ValidationError>> ValidateSignatureAsync(JsonWebToken signedHttpRequest, SecurityKey popKey, Experimental.SignedHttpRequestValidationContext signedHttpRequestValidationContext, CancellationToken cancellationToken)
     {
-        if (signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.SignatureValidatorAsync != null)
+        if (signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.SignatureValidator != null)
         {
             try
             {
-                return await signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.SignatureValidatorAsync(popKey, signedHttpRequest, signedHttpRequestValidationContext, cancellationToken).ConfigureAwait(false);
+                return await signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.SignatureValidator.ValidateSignatureAsync(popKey, signedHttpRequest, signedHttpRequestValidationContext, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -642,13 +642,13 @@ public partial class SignedHttpRequestHandler
     /// <returns>A successful result or a <see cref="ValidationError"/>.</returns>
     internal virtual ValidationResult<bool, ValidationError> ValidateNonceAsync(JsonWebToken signedHttpRequest, SecurityKey popKey, Experimental.SignedHttpRequestValidationContext signedHttpRequestValidationContext, CancellationToken cancellationToken)
     {
-        if (signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.NonceValidatorAsync is null)
+        if (signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.NonceValidator is null)
             return true;
 
         bool nonceIsValid;
         try
         {
-            nonceIsValid = signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.NonceValidatorAsync(popKey, signedHttpRequest, signedHttpRequestValidationContext, cancellationToken);
+            nonceIsValid = signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.NonceValidator.ValidateNonce(popKey, signedHttpRequest, signedHttpRequestValidationContext, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -683,11 +683,11 @@ public partial class SignedHttpRequestHandler
         if (signedHttpRequestValidationContext is null)
             return ValidationError.NullParameter(nameof(signedHttpRequestValidationContext), ValidationError.GetCurrentStackFrame());
 
-        if (signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.PopKeyResolverAsync != null)
+        if (signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.PopKeyResolver != null)
         {
             try
             {
-                return await signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.PopKeyResolverAsync(validatedAccessToken, signedHttpRequest, signedHttpRequestValidationContext, cancellationToken).ConfigureAwait(false);
+                return await signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.PopKeyResolver.ResolvePopKeyAsync(validatedAccessToken, signedHttpRequest, signedHttpRequestValidationContext, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -929,7 +929,7 @@ public partial class SignedHttpRequestHandler
 
         try
         {
-            HttpClient httpClient = signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.HttpClientProvider?.Invoke() ?? _defaultHttpClient;
+            HttpClient httpClient = signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.HttpClientProvider?.GetHttpClient() ?? _defaultHttpClient;
             var uri = new Uri(jkuSetUrl, UriKind.RelativeOrAbsolute);
             HttpResponseMessage response = await httpClient.GetAsync(uri, cancellationToken).ConfigureAwait(false);
             string jsonWebKey = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -956,15 +956,15 @@ public partial class SignedHttpRequestHandler
     /// <param name="cancellationToken">Propagates notification that operations should be canceled.</param>
     /// <returns>A resolved PoP <see cref="SecurityKey"/>.</returns>
     /// <remarks>
-    /// To resolve a PoP <see cref="SecurityKey"/> using only the 'kid' claim, set the <see cref="SignedHttpRequestValidationParameters.PopKeyResolverFromKeyIdAsync"/> delegate.
+    /// To resolve a PoP <see cref="SecurityKey"/> using only the 'kid' claim, set <see cref="Experimental.SignedHttpRequestValidationParameters.PopKeyResolverFromKeyId"/>.
     /// </remarks>
     internal virtual async Task<ValidationResult<SecurityKey, ValidationError>> ResolvePopKeyFromKeyIdentifierAsync(string kid, JsonWebToken signedHttpRequest, JsonWebToken validatedAccessToken, Experimental.SignedHttpRequestValidationContext signedHttpRequestValidationContext, CancellationToken cancellationToken)
     {
-        if (signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.PopKeyResolverFromKeyIdAsync != null)
+        if (signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.PopKeyResolverFromKeyId != null)
         {
             try
             {
-                return await signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.PopKeyResolverFromKeyIdAsync(kid, validatedAccessToken, signedHttpRequest, signedHttpRequestValidationContext, cancellationToken).ConfigureAwait(false);
+                return await signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.PopKeyResolverFromKeyId.ResolvePopKeyFromKeyIdAsync(kid, validatedAccessToken, signedHttpRequest, signedHttpRequestValidationContext, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
