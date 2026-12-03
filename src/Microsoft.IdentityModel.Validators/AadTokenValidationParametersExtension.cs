@@ -19,6 +19,10 @@ namespace Microsoft.IdentityModel.Validators
         /// <summary>
         /// Enables validation of the cloud instance of the Microsoft Entra ID token signing keys.
         /// </summary>
+        /// <remarks>
+        /// Preserves custom signing-key validators. Otherwise, certificate-date validation follows
+        /// <see cref="TokenValidationParameters.ValidateIssuerSigningKey"/> and <see cref="TokenValidationParameters.ClockSkew"/>.
+        /// </remarks>
         /// <param name="tokenValidationParameters">The <see cref="TokenValidationParameters"/> that are used to validate the token.</param>
         public static void EnableEntraIdSigningKeyCloudInstanceValidation(this TokenValidationParameters tokenValidationParameters)
         {
@@ -39,7 +43,7 @@ namespace Microsoft.IdentityModel.Validators
                 if (userProvidedIssuerSigningKeyValidator != null)
                     return userProvidedIssuerSigningKeyValidator(securityKey, securityToken, tvp);
 
-                return true;
+                return ValidateIssuerSigningKeyCertificate(securityKey, tvp);
             };
         }
 
