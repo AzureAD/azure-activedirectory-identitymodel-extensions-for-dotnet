@@ -1,0 +1,346 @@
+// Copyright (c) Microsoft Corporation. All rights reserved.
+// Licensed under the MIT License.
+
+using System;
+using System.Collections.Generic;
+using System.Formats.Cbor;
+using System.Globalization;
+using System.Security.Claims;
+using System.Security.Cryptography.Cose;
+using Microsoft.IdentityModel.Tokens;
+
+namespace Microsoft.IdentityModel.CborWebTokens
+{
+    /// <summary>
+    /// Represents a token in the experimental, bounded COSE_Sign1 CWT profile.
+    /// Reading a token does not validate its signature or claims.
+    /// </summary>
+    public sealed class CwtSecurityToken : SecurityToken
+    {
+        /// <summary>The maximum base64url token length supported by this experimental profile.</summary>
+        public const int MaximumEncodedLength = 16_384;
+        private readonly Dictionary<string, object> _claims;
+
+        private CwtSecurityToken(string encodedToken, CoseSign1Message message, Dictionary<string, object> claims, string algorithm)
+        {
+            EncodedToken = encodedToken;
+            Message = message;
+            _claims = claims;
+            Algorithm = algorithm;
+        }
+
+        /// <summary>Gets the original base64url transport string.</summary>
+        public string EncodedToken { get; }
+        /// <summary>Gets the signing algorithm mapped from the protected COSE algorithm identifier.</summary>
+        public string Algorithm { get; }
+        /// <summary>Gets the normalized claim names, without authenticating the token.</summary>
+        public IEnumerable<string> ClaimNames => _claims.Keys;
+        internal CoseSign1Message Message { get; }
+
+        /// <summary>Gets the optional not-before time in UTC.</summary>
+        public DateTime? NotBefore => GetDate("nbf");
+
+        /// <summary>Gets the optional expiration time in UTC.</summary>
+        public DateTime? Expires => GetDate("exp");
+
+        /// <summary>Gets the token audiences without exposing mutable claim storage.</summary>
+        public IEnumerable<string> Audiences
+        {
+            get
+            {
+                if (_claims.TryGetValue("aud", out var value))
+                {
+                    if (value is string audience)
+                        yield return audience;
+                    else
+                        foreach (var item in (string[])value)
+                            yield return item;
+                }
+            }
+        }
+
+        /// <inheritdoc/>
+        public override string Id => GetString("jti");
+        /// <inheritdoc/>
+        public override string Issuer => GetString("iss");
+        /// <inheritdoc/>
+        public override SecurityKey SecurityKey => null!;
+        /// <inheritdoc/>
+        public override SecurityKey SigningKey { get; set; } = null!;
+        /// <inheritdoc/>
+        public override DateTime ValidFrom => NotBefore ?? DateTime.MinValue;
+        /// <inheritdoc/>
+        public override DateTime ValidTo => Expires ?? DateTime.MinValue;
+
+        internal IEnumerable<Claim> GetClaims(string issuer)
+        {
+            foreach (var (name, value) in _claims)
+            {
+                if (value is string[] values)
+                {
+                    foreach (var item in values)
+                    {
+                        yield return new Claim(name, item, ClaimValueTypes.String, issuer);
+                    }
+                }
+                else if (value is long number)
+                {
+                    yield return new Claim(name, number.ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64, issuer);
+                }
+                else if (value is bool boolean)
+                {
+                    yield return new Claim(name, boolean ? "true" : "false", ClaimValueTypes.Boolean, issuer);
+                }
+                else if (value is BinaryAio aio)
+                {
+                    yield return new Claim(name, aio.Text, ClaimValueTypes.String, issuer);
+                }
+                else
+                {
+                    yield return new Claim(name, (string)value, ClaimValueTypes.String, issuer);
+                }
+            }
+        }
+
+        /// <summary>Reads a typed, unvalidated claim by its normalized name.</summary>
+        /// <typeparam name="T">The requested claim value type.</typeparam>
+        /// <param name="name">The normalized claim name.</param>
+        /// <param name="value">The value, or the default when absent or of another type.</param>
+        /// <returns>Whether a value of the requested type was found.</returns>
+        /// <remarks>Binary aio supports byte[] and its original base64 text. Returned arrays are copies.</remarks>
+        public bool TryGetPayloadValue<T>(string name, out T? value)
+        {
+            if (_claims.TryGetValue(name, out var raw))
+            {
+                if (raw is string[] strings)
+                    raw = strings.Clone();
+                else if (raw is BinaryAio aio)
+                    raw = typeof(T) == typeof(byte[]) ? aio.Bytes.Clone() : aio.Text;
+                if (raw is T typed)
+                {
+                    value = typed;
+                    return true;
+                }
+            }
+
+            value = default;
+            return false;
+        }
+
+        /// <summary>Gets the protected byte-string kid encoded as base64url for configured key matching.</summary>
+        public string KeyId => Base64UrlEncoder.Encode(Message.ProtectedHeaders.GetValueAsBytes(CoseHeaderLabel.KeyIdentifier));
+
+        internal static CwtSecurityToken Read(string encodedToken)
+        {
+            if (encodedToken.Length > MaximumEncodedLength)
+            {
+                throw new FormatException("CWT exceeds the experimental size limit.");
+            }
+
+            var bytes = Base64UrlEncoder.DecodeBytes(encodedToken);
+            if (!string.Equals(Base64UrlEncoder.Encode(bytes), encodedToken, StringComparison.Ordinal))
+            {
+                throw new FormatException("Expected canonical base64url transport encoding.");
+            }
+
+            var reader = new CborReader(bytes, CborConformanceMode.Strict);
+            ReadOnlyMemory<byte> coseBytes = bytes;
+            var tag = reader.ReadTag();
+            if (tag == (CborTag)61)
+            {
+                coseBytes = bytes.AsMemory(bytes.Length - reader.BytesRemaining);
+                tag = reader.ReadTag();
+            }
+
+            if (tag != (CborTag)18 || reader.ReadStartArray() != 4)
+            {
+                throw new FormatException("Expected tagged COSE_Sign1 with four elements.");
+            }
+
+            var algorithm = ReadProtectedHeaders(reader.ReadByteString());
+            if (reader.ReadStartMap() != 0)
+            {
+                throw new FormatException("Unprotected headers are outside the experimental profile.");
+            }
+
+            reader.ReadEndMap();
+            var payload = reader.ReadByteString();
+            var signatureLength = reader.ReadByteString().Length;
+            if (!(algorithm switch
+            {
+                SecurityAlgorithms.EcdsaSha256 => signatureLength == 64,
+                SecurityAlgorithms.RsaSsaPssSha256 => signatureLength is 256 or 384,
+                SecurityAlgorithms.MlDsa65 => signatureLength == 3309,
+                _ => false,
+            }))
+            {
+                throw new FormatException("Signature length does not match the supported CWT signing profile.");
+            }
+
+            reader.ReadEndArray();
+            RequireEnd(reader);
+
+            var claims = ReadClaims(payload);
+            // Decode the original COSE bytes; reconstructed claims are never the signature input.
+            return new CwtSecurityToken(encodedToken, CoseMessage.DecodeSign1(coseBytes.Span), claims, algorithm);
+        }
+
+        private static string ReadProtectedHeaders(byte[] bytes)
+        {
+            var reader = new CborReader(bytes, CborConformanceMode.Strict);
+            if (reader.ReadStartMap() != 2)
+            {
+                throw new FormatException("Only protected alg and kid are supported.");
+            }
+
+            var labels = new HashSet<int>();
+            string algorithm = string.Empty;
+            for (var i = 0; i < 2; i++)
+            {
+                var label = reader.ReadInt32();
+                if (!labels.Add(label))
+                {
+                    throw new FormatException("Duplicate COSE header label.");
+                }
+
+                switch (label)
+                {
+                    case 1:
+                        algorithm = reader.ReadInt32() switch
+                        {
+                            -7 => SecurityAlgorithms.EcdsaSha256,
+                            -37 => SecurityAlgorithms.RsaSsaPssSha256,
+                            -49 => SecurityAlgorithms.MlDsa65,
+                            _ => throw new FormatException("Unsupported COSE algorithm."),
+                        };
+                        break;
+                    case 4 when reader.ReadByteString().Length is > 0 and <= 32:
+                        break;
+                    default:
+                        throw new FormatException("Unsupported COSE algorithm or header.");
+                }
+            }
+
+            reader.ReadEndMap();
+            RequireEnd(reader);
+            return algorithm;
+        }
+
+        private static Dictionary<string, object> ReadClaims(byte[] payload)
+        {
+            var reader = new CborReader(payload, CborConformanceMode.Strict);
+            var count = reader.ReadStartMap();
+            if (count is null or > 64)
+            {
+                throw new FormatException("Expected a definite claims map with at most 64 entries.");
+            }
+
+            var claims = new Dictionary<string, object>(StringComparer.Ordinal);
+            for (var i = 0; i < count; i++)
+            {
+                var name = reader.PeekState() == CborReaderState.TextString
+                    ? reader.ReadTextString()
+                    : (CwtClaimKey)reader.ReadInt32() switch
+                    {
+                        CwtClaimKey.Issuer => "iss",
+                        CwtClaimKey.Subject => "sub",
+                        CwtClaimKey.Audience => "aud",
+                        CwtClaimKey.ExpirationTime => "exp",
+                        CwtClaimKey.NotBefore => "nbf",
+                        CwtClaimKey.IssuedAt => "iat",
+                        CwtClaimKey.CwtId => "cti",
+                        _ => throw new FormatException("Unknown label in experimental claims profile."),
+                    };
+
+                var normalizedName = name == "cti" ? "jti" : name;
+                if (name.Length is 0 or > 128)
+                    throw new FormatException("Claim names must contain 1 to 128 characters.");
+                if (claims.ContainsKey(normalizedName))
+                {
+                    throw new FormatException("Duplicate normalized claim name.");
+                }
+
+                object value = name switch
+                {
+                    "iss" or "sub" or "idtyp" or "tid" or "oid" or "azp" or "scp" => reader.ReadTextString(),
+                    "aud" when reader.PeekState() == CborReaderState.TextString => reader.ReadTextString(),
+                    "aud" => ReadStrings(reader),
+                    "roles" => ReadStrings(reader, 64),
+                    "exp" or "nbf" or "iat" => ReadDate(reader),
+                    "cti" => Base64UrlEncoder.Encode(reader.ReadByteString()),
+                    "aio" => ReadAio(reader),
+                    "jti" => throw new FormatException("Use byte-string cti for the token identifier."),
+                    _ => ReadExtensionClaim(reader),
+                };
+                claims.Add(normalizedName, value);
+            }
+
+            reader.ReadEndMap();
+            RequireEnd(reader);
+            return claims;
+        }
+
+        private sealed record BinaryAio(byte[] Bytes, string Text);
+
+        private static object ReadAio(CborReader reader)
+        {
+            if (reader.PeekState() == CborReaderState.TextString)
+                return reader.ReadTextString();
+            var base64Url = false;
+            if (reader.PeekState() == CborReaderState.Tag)
+            {
+                if (reader.ReadTag() != (CborTag)21)
+                    throw new FormatException("Binary aio only supports the base64url conversion tag 21.");
+                base64Url = true;
+            }
+            var bytes = reader.ReadByteString();
+            return new BinaryAio(bytes, base64Url ? Base64UrlEncoder.Encode(bytes) : Convert.ToBase64String(bytes));
+        }
+
+        private static object ReadExtensionClaim(CborReader reader) => reader.PeekState() switch
+        {
+            CborReaderState.TextString => reader.ReadTextString(),
+            CborReaderState.UnsignedInteger or CborReaderState.NegativeInteger => reader.ReadInt64(),
+            CborReaderState.Boolean => reader.ReadBoolean(),
+            CborReaderState.StartArray => ReadStrings(reader, 64),
+            _ => throw new FormatException("Extension claims support text, signed 64-bit integers, booleans and text arrays only."),
+        };
+
+        private static string[] ReadStrings(CborReader reader, int maximumCount = 8)
+        {
+            var count = reader.ReadStartArray();
+            if (count is null || count > maximumCount)
+            {
+                throw new FormatException("String array exceeds the bounded claim profile.");
+            }
+
+            var values = new string[count.Value];
+            for (var i = 0; i < values.Length; i++)
+            {
+                values[i] = reader.ReadTextString();
+            }
+
+            reader.ReadEndArray();
+            return values;
+        }
+
+        private static long ReadDate(CborReader reader)
+        {
+            var value = reader.ReadInt64();
+            _ = DateTimeOffset.FromUnixTimeSeconds(value);
+            return value;
+        }
+
+        private static void RequireEnd(CborReader reader)
+        {
+            if (reader.BytesRemaining != 0)
+            {
+                throw new FormatException("Unexpected trailing CBOR data.");
+            }
+        }
+
+        private string GetString(string name) => _claims.TryGetValue(name, out var value) ? (string)value : string.Empty;
+        private DateTime? GetDate(string name) => _claims.TryGetValue(name, out var value)
+            ? DateTimeOffset.FromUnixTimeSeconds((long)value).UtcDateTime : null;
+    }
+}
