@@ -101,6 +101,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
         [InlineData("key-throw")]
         [InlineData("disabled-default-key-reject")]
         [InlineData("empty-algorithms")]
+        [InlineData("empty-algorithms-no-key")]
+        [InlineData("empty-algorithms-bad-content")]
         [InlineData("not-allowed")]
         [InlineData("unsupported-key")]
         [InlineData("bad-proof")]
@@ -146,8 +148,10 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                 policy.SigningKeys.Add(new RsaSecurityKey(KeyingMaterial.RsaParameters_2048)
                 { KeyId = SecondaryCredentials.Key.KeyId });
             }
-            if (scenario == "empty-algorithms" || scenario == "not-allowed")
+            if (scenario.StartsWith("empty-algorithms", StringComparison.Ordinal) || scenario == "not-allowed")
                 policy.ValidAlgorithms.Clear();
+            if (scenario == "empty-algorithms-no-key")
+                policy.SigningKeys.Clear();
             if (scenario == "not-allowed")
                 policy.ValidAlgorithms.Add(SecurityAlgorithms.RsaSha256);
 
@@ -159,10 +163,10 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                     .Replace(",\"xms_sig2\":\"", ",\"xms_sig2\":\"A");
                 encoded = handler.CreateToken(payload, Default.AsymmetricSigningCredentials);
             }
-            if (scenario == "bad-content")
+            if (scenario == "bad-content" || scenario == "empty-algorithms-bad-content")
                 encoded = handler.CreateToken(Base64UrlEncoder.Decode(new JsonWebToken(encoded).EncodedPayload)
                     .Replace("\"subject\"", "\"tampered\""), Default.AsymmetricSigningCredentials);
-            bool expected = scenario == "accept" || scenario == "primary-only" || scenario == "rollover";
+            bool expected = scenario == "accept" || scenario == "primary-only" || scenario == "rollover" || scenario == "empty-algorithms";
             Type exceptionType = scenario.StartsWith("algorithm-", StringComparison.Ordinal)
                 ? typeof(SecurityTokenInvalidAlgorithmException)
                 : scenario.Contains("key-") ? typeof(SecurityTokenInvalidSigningKeyException)
@@ -172,10 +176,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             await AssertValidation(encoded, expected, policy, exceptionType: exceptionType,
                 innerMessage: scenario == "algorithm-throw" ? "secondary algorithm callback"
                     : scenario == "key-throw" ? "secondary key callback" : null);
-            Assert.Equal(scenario == "primary-only" || scenario == "empty-algorithms" || scenario == "not-allowed" || scenario == "unsupported-key"
+            Assert.Equal(scenario == "primary-only" || scenario == "empty-algorithms-no-key" || scenario == "not-allowed" || scenario == "unsupported-key"
                 ? 0 : scenario == "rollover" ? 4 : 2, algorithmCalls);
             Assert.Equal(scenario == "primary-only" || scenario.StartsWith("algorithm-", StringComparison.Ordinal)
-                || scenario == "empty-algorithms" || scenario == "not-allowed" || scenario == "unsupported-key" || scenario == "bad-proof" || scenario == "bad-content"
+                || scenario == "empty-algorithms-no-key" || scenario == "not-allowed" || scenario == "unsupported-key" || scenario == "bad-proof"
+                || scenario == "bad-content" || scenario == "empty-algorithms-bad-content"
                 ? 0 : scenario == "rollover" ? 4 : 2, keyCalls);
         }
 

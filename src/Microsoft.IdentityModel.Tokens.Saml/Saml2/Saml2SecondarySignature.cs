@@ -144,7 +144,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                     return null;
                 }
 
-                if (parameters.SigningKeys.Count == 0 || parameters.ValidAlgorithms.Count == 0
+                if (parameters.SigningKeys.Count == 0
                     || assertion.Signature == null || assertion.Id.Value != consumedId
                     || root.GetAttribute("ID") != consumedId)
                     throw Invalid();
@@ -169,7 +169,8 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 byte[] signature = Decode(Text(fields[1]));
                 if (canonicalization != SecurityAlgorithms.ExclusiveC14n || digestMethod != SecurityAlgorithms.Sha512Digest
                     || algorithm == SecurityAlgorithms.None
-                    || !parameters.ValidAlgorithms.Any(a => string.Equals(a, algorithm, StringComparison.Ordinal)))
+                    || (parameters.ValidAlgorithms.Count > 0
+                        && !parameters.ValidAlgorithms.Any(a => string.Equals(a, algorithm, StringComparison.Ordinal))))
                     throw Invalid();
 
                 XmlElement[] primary = Children(root).Where(e => Is(e, "Signature", SignatureNamespace)).ToArray();

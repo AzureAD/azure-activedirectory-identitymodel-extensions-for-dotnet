@@ -58,8 +58,8 @@ namespace Microsoft.IdentityModel.Tokens
 
         /// <summary>
         /// Gets or sets an additional secondary algorithm validator receiving the algorithm, candidate key and token.
-        /// Returning false rejects that candidate. The explicit <see cref="ValidAlgorithms"/> allowlist
-        /// and cryptographic-provider compatibility checks always apply.
+        /// Returning false rejects that candidate. A nonempty <see cref="ValidAlgorithms"/> allowlist
+        /// and cryptographic-provider compatibility checks also apply.
         /// The token retains its primary signing key; the callback's key argument is the secondary candidate.
         /// </summary>
         public Func<string, SecurityKey, SecurityToken, bool> AlgorithmValidator { get; set; }
@@ -79,7 +79,7 @@ namespace Microsoft.IdentityModel.Tokens
         public IList<SecurityKey> SigningKeys { get; } = new List<SecurityKey>();
 
         /// <summary>
-        /// Gets the explicitly allowed secondary signature algorithms. An empty list allows none.
+        /// Gets the explicitly allowed secondary signature algorithms. An empty list does not restrict algorithms.
         /// </summary>
         public IList<string> ValidAlgorithms { get; } = new List<string>();
 

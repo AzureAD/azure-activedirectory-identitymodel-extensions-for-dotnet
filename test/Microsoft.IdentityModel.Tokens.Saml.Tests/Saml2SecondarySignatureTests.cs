@@ -33,6 +33,8 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
         [InlineData("key-throw")]
         [InlineData("disabled-default-key-reject")]
         [InlineData("empty-algorithms")]
+        [InlineData("empty-algorithms-no-key")]
+        [InlineData("empty-algorithms-bad-content")]
         [InlineData("not-allowed")]
         [InlineData("unsupported-key")]
         [InlineData("bad-proof")]
@@ -77,8 +79,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                 policy.SigningKeys.Clear();
                 policy.SigningKeys.Add(new SymmetricSecurityKey(new byte[32]) { KeyId = fixture.SecondaryKey.KeyId });
             }
-            if (scenario == "empty-algorithms" || scenario == "not-allowed")
+            if (scenario.StartsWith("empty-algorithms", StringComparison.Ordinal) || scenario == "not-allowed")
                 policy.ValidAlgorithms.Clear();
+            if (scenario == "empty-algorithms-no-key")
+                policy.SigningKeys.Clear();
             if (scenario == "not-allowed")
                 policy.ValidAlgorithms.Add(SecurityAlgorithms.RsaSha256);
             string encoded = fixture.Create(scenario != "primary-only");
@@ -88,9 +92,9 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                 Element(document, "SecondarySignatureValue").InnerText = Convert.ToBase64String(new byte[256]);
                 encoded = fixture.SignPrimary(document);
             }
-            if (scenario == "bad-content")
+            if (scenario == "bad-content" || scenario == "empty-algorithms-bad-content")
                 encoded = fixture.SignPrimary(Parse(encoded.Replace(">subject<", ">tampered<")));
-            bool expected = scenario == "accept" || scenario == "primary-only" || scenario == "rollover";
+            bool expected = scenario == "accept" || scenario == "primary-only" || scenario == "rollover" || scenario == "empty-algorithms";
             Type exceptionType = scenario.StartsWith("algorithm-", StringComparison.Ordinal)
                 ? typeof(SecurityTokenInvalidAlgorithmException)
                 : scenario.Contains("key-") ? typeof(SecurityTokenInvalidSigningKeyException)
@@ -100,10 +104,12 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             await fixture.AssertValidation(encoded, expected, policy, exceptionType: exceptionType,
                 innerMessage: scenario == "algorithm-throw" ? "secondary algorithm callback"
                     : scenario == "key-throw" ? "secondary key callback" : null);
-            Assert.Equal(scenario == "primary-only" || scenario == "empty-algorithms" || scenario == "not-allowed" || scenario == "unsupported-key" || scenario == "bad-content"
+            Assert.Equal(scenario == "primary-only" || scenario == "empty-algorithms-no-key" || scenario == "not-allowed" || scenario == "unsupported-key"
+                || scenario == "bad-content" || scenario == "empty-algorithms-bad-content"
                 ? 0 : scenario == "rollover" ? 6 : 3, algorithmCalls);
             Assert.Equal(scenario == "primary-only" || scenario.StartsWith("algorithm-", StringComparison.Ordinal)
-                || scenario == "empty-algorithms" || scenario == "not-allowed" || scenario == "unsupported-key" || scenario == "bad-proof" || scenario == "bad-content"
+                || scenario == "empty-algorithms-no-key" || scenario == "not-allowed" || scenario == "unsupported-key" || scenario == "bad-proof"
+                || scenario == "bad-content" || scenario == "empty-algorithms-bad-content"
                 ? 0 : scenario == "rollover" ? 6 : 3, keyCalls);
         }
 
@@ -340,7 +346,6 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
 
         [Theory]
         [InlineData("empty-keys")]
-        [InlineData("empty-algorithms")]
         [InlineData("wrong-key")]
         [InlineData("wrong-id")]
         [InlineData("jose-not-uri")]
@@ -354,7 +359,6 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             switch (scenario)
             {
                 case "empty-keys": policy.SigningKeys.Clear(); break;
-                case "empty-algorithms": policy.ValidAlgorithms.Clear(); break;
                 case "wrong-key":
                     policy.SigningKeys.Clear();
                     policy.SigningKeys.Add(new RsaSecurityKey(wrongRsa) { KeyId = fixture.SecondaryKey.KeyId });

@@ -156,8 +156,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             if (!present)
                 return parameters.RequireSignature ? SecondarySignatureError("Required claims are missing.") : null;
 
-            if (parameters.SigningKeys.Count == 0 || parameters.ValidAlgorithms.Count == 0)
-                return SecondarySignatureError("Trusted secondary keys and allowed algorithms must be configured.");
+            if (parameters.SigningKeys.Count == 0)
+                return SecondarySignatureError("Trusted secondary keys must be configured.");
 
             if (!token.IsSigned)
                 return SecondarySignatureError("A primary signature is required.");
@@ -283,7 +283,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             }
 
             if (reader.TokenType != JsonTokenType.EndObject || reader.Read() || algorithm is null || keyId is null || signature is null
-                || algorithm == SecurityAlgorithms.None || !parameters.ValidAlgorithms.Contains(algorithm))
+                || algorithm == SecurityAlgorithms.None
+                || (parameters.ValidAlgorithms.Count > 0 && !parameters.ValidAlgorithms.Contains(algorithm)))
                 return SecondarySignatureError("Secondary claims are incomplete or the algorithm is not allowed.");
 
             // The excised suffix has an exact spelling and no inserted whitespace.
