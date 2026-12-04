@@ -11,7 +11,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         /// <summary>
         /// The secondary signing algorithm.
         /// </summary>
-        public const string Algorithm = "xml_alg2";
+        public const string Algorithm = "xms_alg2";
 
         /// <summary>
         /// The secondary signing key ID.
@@ -21,6 +21,6 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         /// <summary>
         /// The base64url-encoded secondary signature.
         /// </summary>
-        public const string Signature = "xml_sig2";
+        public const string Signature = "xms_sig2";
     }
 }

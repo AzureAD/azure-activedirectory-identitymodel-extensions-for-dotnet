@@ -156,7 +156,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             if (scenario == "bad-proof")
             {
                 string payload = Base64UrlEncoder.Decode(new JsonWebToken(encoded).EncodedPayload)
-                    .Replace(",\"xml_sig2\":\"", ",\"xml_sig2\":\"A");
+                    .Replace(",\"xms_sig2\":\"", ",\"xms_sig2\":\"A");
                 encoded = handler.CreateToken(payload, Default.AsymmetricSigningCredentials);
             }
             if (scenario == "bad-content")
@@ -243,6 +243,9 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             Assert.True(document.RootElement.TryGetProperty("nbf", out _));
             Assert.True(document.RootElement.TryGetProperty("exp", out _));
             Assert.True(document.RootElement.TryGetProperty("subject-claim", out _));
+            Assert.True(document.RootElement.TryGetProperty("xms_alg2", out _));
+            Assert.True(document.RootElement.TryGetProperty("xms_kid2", out _));
+            Assert.True(document.RootElement.TryGetProperty("xms_sig2", out _));
             Assert.Equal(SecondarySignatureClaimNames.Signature, document.RootElement.EnumerateObject().Last().Name);
             Assert.False(descriptor.Claims.ContainsKey(SecondarySignatureClaimNames.Algorithm));
             await AssertValidation(encodedToken, true, SecondaryParameters(), signatureLast);
@@ -429,20 +432,20 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                     headers.Add("typ", "different-type");
                     break;
                 case "signature":
-                    payload = payload.Replace(",\"xml_sig2\":\"", ",\"xml_sig2\":\"A");
+                    payload = payload.Replace(",\"xms_sig2\":\"", ",\"xms_sig2\":\"A");
                     break;
                 case "duplicate":
                     payload = payload.Insert(1, "\"sub\":\"duplicate\",");
                     break;
                 case "escaped-duplicate":
-                    payload = payload.Insert(1, "\"xml_\\u0061lg2\":\"HS256\",");
+                    payload = payload.Insert(1, "\"xms_\\u0061lg2\":\"HS256\",");
                     break;
                 case "position":
                     payload = payload.Insert(payload.Length - 1, ",\"after-signature\":true");
                     break;
                 case "null":
                     using (var document = JsonDocument.Parse(payload))
-                        payload = payload.Replace(document.RootElement.GetProperty("xml_sig2").GetRawText(), "null");
+                        payload = payload.Replace(document.RootElement.GetProperty("xms_sig2").GetRawText(), "null");
                     break;
                 case "partial":
                     payload = payload.Replace("\"xms_kid2\"", "\"missing-kid\"");
@@ -451,7 +454,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                     payload = payload.Remove(payload.Length - 2).Insert(payload.Length - 2, "=\"}");
                     break;
                 case "property-whitespace":
-                    payload = payload.Replace(",\"xml_sig2\":", ", \"xml_sig2\":");
+                    payload = payload.Replace(",\"xms_sig2\":", ", \"xms_sig2\":");
                     break;
             }
 
@@ -463,8 +466,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
         }
 
         [Theory]
-        [InlineData("xml_sig2")]
-        [InlineData("xml_alg2")]
+        [InlineData("xms_sig2")]
+        [InlineData("xms_alg2")]
         [InlineData("xms_kid2")]
         public void Creation_RejectsCallerSuppliedSecondaryClaims(string claimName)
         {
@@ -629,11 +632,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             var handler = new JsonWebTokenHandler();
             string payload = Base64UrlEncoder.Decode(new JsonWebToken(handler.CreateToken(Descriptor(false))).EncodedPayload);
             payload = payload.Insert(1, "\r\n\t");
-            payload = payload.Insert(payload.Length - 1, ",\"xml_alg2\":\"HS256\",\"xms_kid2\":\"secondary-key\"");
+            payload = payload.Insert(payload.Length - 1, ",\"xms_alg2\":\"HS256\",\"xms_kid2\":\"secondary-key\"");
             string originalHeader = new JsonWebToken(handler.CreateToken(payload, Default.AsymmetricSigningCredentials)).EncodedHeader;
             string signature = JwtTokenUtilities.CreateEncodedSignature(
                 originalHeader + "." + Base64UrlEncoder.Encode(payload), SecondaryCredentials);
-            string withSignature = payload.Insert(payload.Length - 1, ",\"xml_sig2\":\"" + signature + "\"");
+            string withSignature = payload.Insert(payload.Length - 1, ",\"xms_sig2\":\"" + signature + "\"");
 
             // Act
             string token = handler.CreateToken(withSignature, Default.AsymmetricSigningCredentials);
