@@ -11,6 +11,8 @@
     <NewtonsoftVersion>13.0.3</NewtonsoftVersion>
     <SystemDiagnosticSourceVersion>6.0.2</SystemDiagnosticSourceVersion>
     <SystemMemoryVersion>4.6.3</SystemMemoryVersion>
+    <SystemFormatsCborVersion>9.0.24</SystemFormatsCborVersion>
+    <SystemSecurityCryptographyCoseVersion>9.0.13</SystemSecurityCryptographyCoseVersion>
     <SystemSecurityCryptographyCngVersion>4.5.0</SystemSecurityCryptographyCngVersion>
     <SystemTextJsonVersion>8.0.5</SystemTextJsonVersion>
   </PropertyGroup>

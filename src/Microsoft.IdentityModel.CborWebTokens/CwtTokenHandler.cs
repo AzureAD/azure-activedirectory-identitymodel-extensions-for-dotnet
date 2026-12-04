@@ -1,0 +1,194 @@
+// Copyright (c) Microsoft Corporation. All rights reserved.
+// Licensed under the MIT License.
+
+using System;
+using System.Formats.Cbor;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
+using Microsoft.IdentityModel.Logging;
+using Microsoft.IdentityModel.Tokens;
+
+namespace Microsoft.IdentityModel.CborWebTokens;
+
+/// <summary>Reads and validates the experimental ES256, PS256 and ML-DSA-65 COSE_Sign1 CWT profiles.</summary>
+/// <remarks>
+/// Requires canonical base64url transport, configured public keys and fixed
+/// issuer/audience trust. Metadata refresh, JOSE hooks, encryption and token creation
+/// are not supported. This is not a complete RFC 8392 implementation.
+/// </remarks>
+public sealed class CwtTokenHandler : TokenHandler
+{
+    /// <summary>Initializes a handler with the experimental encoded-token size limit.</summary>
+    public CwtTokenHandler()
+    {
+        MaximumTokenSizeInBytes = CwtSecurityToken.MaximumEncodedLength;
+    }
+
+    /// <inheritdoc/>
+    public override SecurityToken ReadToken(string token) => ReadCwtToken(token);
+
+    /// <summary>Parses an unvalidated CWT, preserving its original COSE signature input.</summary>
+    /// <param name="token">The canonical base64url-encoded COSE message.</param>
+    /// <returns>The parsed token; parsing alone does not authenticate it.</returns>
+    /// <exception cref="ArgumentNullException">The token is null or empty.</exception>
+    /// <exception cref="SecurityTokenMalformedException">The token exceeds limits or does not match the profile.</exception>
+    public CwtSecurityToken ReadCwtToken(string token)
+    {
+        if (string.IsNullOrEmpty(token))
+            throw LogHelper.LogArgumentNullException(nameof(token));
+
+        if (token.Length > MaximumTokenSizeInBytes)
+            throw LogHelper.LogExceptionMessage(new SecurityTokenMalformedException("CWT exceeds the handler size limit."));
+
+        try
+        {
+            return CwtSecurityToken.Read(token);
+        }
+        catch (Exception ex) when (ex is FormatException or CborContentException or InvalidOperationException
+            or ArgumentException or CryptographicException or OverflowException)
+        {
+            throw LogHelper.LogExceptionMessage(new SecurityTokenMalformedException("CWT does not match the experimental profile.", ex));
+        }
+    }
+
+    /// <inheritdoc/>
+    public override Task<TokenValidationResult> ValidateTokenAsync(string token, TokenValidationParameters validationParameters)
+    {
+        if (validationParameters is null)
+            return FailureAsync(LogHelper.LogArgumentNullException(nameof(validationParameters)));
+        if (string.IsNullOrEmpty(token))
+            return FailureAsync(LogHelper.LogArgumentNullException(nameof(token)));
+
+        try
+        {
+            return ValidateTokenAsync(ReadCwtToken(token), validationParameters);
+        }
+        catch (Exception ex) when (ex is SecurityTokenException or SecurityTokenMalformedException)
+        {
+            return FailureAsync(ex);
+        }
+    }
+
+    /// <inheritdoc/>
+    public override Task<TokenValidationResult> ValidateTokenAsync(SecurityToken token, TokenValidationParameters validationParameters)
+    {
+        if (token is null)
+            return FailureAsync(LogHelper.LogArgumentNullException(nameof(token)));
+        if (validationParameters is null)
+            return FailureAsync(LogHelper.LogArgumentNullException(nameof(validationParameters)));
+        if (token is not CwtSecurityToken cwt)
+            return FailureAsync(new ArgumentException("Expected a CwtSecurityToken.", nameof(token)));
+
+        try
+        {
+            if (cwt.EncodedToken.Length > MaximumTokenSizeInBytes)
+                throw new SecurityTokenMalformedException("CWT exceeds the handler size limit.");
+
+            var parameters = validationParameters.Clone();
+            RequireSupportedParameters(parameters);
+            if (cwt.TryGetPayloadValue<object>("cnf", out _))
+                throw new SecurityTokenValidationException("Confirmation claims require proof-of-possession validation, which this handler does not support.");
+            var key = ResolveKey(cwt, parameters);
+            Validators.ValidateAlgorithm(cwt.Algorithm, key, cwt, parameters);
+            VerifySignature(cwt, key, parameters);
+
+            Validators.ValidateIssuerSecurityKey(key, cwt, parameters);
+            var issuer = Validators.ValidateIssuer(cwt.Issuer, cwt, parameters);
+            Validators.ValidateAudience(cwt.Audiences, cwt, parameters);
+            Validators.ValidateLifetime(cwt.NotBefore, cwt.Expires, cwt, parameters);
+            Validators.ValidateTokenReplay(cwt.Expires, cwt.EncodedToken, parameters);
+            var nameClaimType = parameters.NameClaimTypeRetriever?.Invoke(cwt, issuer) ?? parameters.NameClaimType;
+            var roleClaimType = parameters.RoleClaimTypeRetriever?.Invoke(cwt, issuer) ?? parameters.RoleClaimType;
+            var identity = new CaseSensitiveClaimsIdentity(cwt.GetClaims(issuer),
+                parameters.AuthenticationType ?? "Bearer", nameClaimType, roleClaimType);
+            cwt.SigningKey = key;
+            return Task.FromResult(new TokenValidationResult
+            {
+                IsValid = true,
+                SecurityToken = cwt,
+                ClaimsIdentity = identity,
+                Issuer = issuer,
+            });
+        }
+        catch (Exception ex) when (ex is SecurityTokenException or SecurityTokenMalformedException
+            or CryptographicException or NotSupportedException or ArgumentException)
+        {
+            return FailureAsync(ex);
+        }
+    }
+
+    private static Task<TokenValidationResult> FailureAsync(Exception exception) =>
+        Task.FromResult(new TokenValidationResult { IsValid = false, Exception = LogHelper.LogExceptionMessage(exception) });
+
+    private static void VerifySignature(CwtSecurityToken token, SecurityKey key, TokenValidationParameters parameters)
+    {
+        var compatible = token.Algorithm switch
+        {
+            SecurityAlgorithms.EcdsaSha256 => key is ECDsaSecurityKey ec && ec.KeySize == 256
+                && ec.ECDsa.ExportParameters(false).Curve.Oid.Value == ECCurve.NamedCurves.nistP256.Oid.Value,
+            SecurityAlgorithms.RsaSsaPssSha256 => key is RsaSecurityKey rsa && rsa.KeySize is 2048 or 3072,
+            SecurityAlgorithms.MlDsa65 => key is MlDsaSecurityKey mlDsa && mlDsa.MLDsa.Algorithm == MLDsaAlgorithm.MLDsa65,
+            _ => false,
+        };
+        if (!compatible)
+            throw new SecurityTokenInvalidSignatureException("Configured key does not match the CWT signing profile.");
+
+        // Preserve the original protected headers and payload, not a reconstruction of claims.
+        var writer = new CborWriter();
+        writer.WriteStartArray(4);
+        writer.WriteTextString("Signature1");
+        writer.WriteByteString(token.Message.RawProtectedHeaders.Span);
+        writer.WriteByteString(Array.Empty<byte>());
+        writer.WriteByteString(token.Message.Content!.Value.Span);
+        writer.WriteEndArray();
+        var factory = parameters.CryptoProviderFactory ?? key.CryptoProviderFactory;
+        var provider = factory.CreateForVerifying(key, token.Algorithm, cacheProvider: false);
+        try
+        {
+            if (!provider.Verify(writer.Encode(), token.Message.Signature.ToArray()))
+                throw new SecurityTokenInvalidSignatureException("Invalid CWT signature.");
+        }
+        finally
+        {
+            factory.ReleaseSignatureProvider(provider);
+        }
+    }
+
+    private static SecurityKey ResolveKey(CwtSecurityToken token, TokenValidationParameters parameters)
+    {
+        SecurityKey? selected = null;
+        var keyId = token.KeyId;
+        if (parameters.IssuerSigningKey is { } key)
+            ConsiderKey(key);
+        if (parameters.IssuerSigningKeys is not null)
+            foreach (var candidate in parameters.IssuerSigningKeys)
+                ConsiderKey(candidate);
+
+        return selected ?? throw new SecurityTokenSignatureKeyNotFoundException("No configured CWT key matches the protected kid.");
+
+        void ConsiderKey(SecurityKey candidate)
+        {
+            if (!string.Equals(candidate.KeyId, keyId, StringComparison.Ordinal))
+                return;
+            if (selected is not null && !ReferenceEquals(selected, candidate))
+                throw new SecurityTokenValidationException("Multiple configured CWT keys have the same kid.");
+            selected = candidate;
+        }
+    }
+
+    private static void RequireSupportedParameters(TokenValidationParameters parameters)
+    {
+        if (parameters.ConfigurationManager is not null || parameters.IssuerValidator is not null || parameters.IssuerValidatorAsync is not null
+            || parameters.IssuerValidatorUsingConfiguration is not null || parameters.AudienceValidator is not null
+            || parameters.SignatureValidator is not null || parameters.SignatureValidatorUsingConfiguration is not null
+            || parameters.IssuerSigningKeyResolver is not null || parameters.IssuerSigningKeyResolverUsingConfiguration is not null
+            || parameters.TokenReader is not null || parameters.TypeValidator is not null || parameters.ValidTypes is not null
+            || parameters.ValidateActor || parameters.ValidateSignatureLast)
+            throw new SecurityTokenValidationException("The experimental CWT validator requires fixed issuer/key trust without metadata or JWT-specific hooks.");
+
+        if (!parameters.ValidateIssuer || !parameters.ValidateAudience || !parameters.ValidateLifetime
+            || !parameters.RequireAudience || !parameters.RequireExpirationTime || !parameters.RequireSignedTokens
+            || !parameters.ValidateIssuerSigningKey)
+            throw new SecurityTokenValidationException("The experimental CWT profile requires signature, issuer, audience, lifetime and signing-key validation.");
+    }
+}
