@@ -258,15 +258,19 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             if (!issuerResult.Succeeded)
                 return issuerResult.Error!.AddCurrentStackFrame();
 
-            ValidationResult<DateTime?, ValidationError>? tokenReplayResult =
-                Validators.ValidateTokenReplayInternal(
-                    expires,
-                    jsonWebToken.EncodedToken,
-                    validationParameters,
-                    callContext);
+            // Preserve primary-only ordering, but do not consume a token while secondary validation is pending.
+            if (validationParameters.SecondarySignatureValidationParameters is null)
+            {
+                ValidationResult<DateTime?, ValidationError> tokenReplayResult =
+                    Validators.ValidateTokenReplayInternal(
+                        expires,
+                        jsonWebToken.EncodedToken,
+                        validationParameters,
+                        callContext);
 
-            if (!tokenReplayResult.Value.Succeeded)
-                return tokenReplayResult.Value.Error!.AddCurrentStackFrame();
+                if (!tokenReplayResult.Succeeded)
+                    return tokenReplayResult.Error!.AddCurrentStackFrame();
+            }
 
             ValidationResult<ValidatedTokenType, ValidationError> tokenTypeResult =
                 Validators.ValidateTokenTypeInternal(
@@ -298,6 +302,14 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
             if (!signatureResult.Succeeded)
                 return signatureResult.Error!.AddCurrentStackFrame();
+
+            ValidationError? secondaryError = ValidateSecondarySignature(
+                jsonWebToken,
+                validationParameters.SecondarySignatureValidationParameters,
+                validationParameters.CryptoProviderFactory,
+                validationParameters.TimeProvider, validationParameters.ClockSkew);
+            if (secondaryError is not null)
+                return secondaryError;
 
             ValidationResult<ValidatedSignatureKey, ValidationError> signatureKeyResult =
                 Validators.ValidateSignatureKeyInternal(
@@ -333,6 +345,19 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
                 if (!actorResult.Value.Succeeded)
                     return actorResult.Value.Error!.AddCurrentStackFrame();
+            }
+
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+            {
+                ValidationResult<DateTime?, ValidationError> tokenReplayResult =
+                    Validators.ValidateTokenReplayInternal(
+                        expires,
+                        jsonWebToken.EncodedToken,
+                        validationParameters,
+                        callContext);
+
+                if (!tokenReplayResult.Succeeded)
+                    return tokenReplayResult.Error!.AddCurrentStackFrame();
             }
 
             return new ValidatedToken(jsonWebToken, this, validationParameters)

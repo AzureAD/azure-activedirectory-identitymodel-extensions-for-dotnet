@@ -185,6 +185,23 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             if (!signatureResult.Succeeded)
                 return signatureResult.Error!.AddCurrentStackFrame();
 
+            try
+            {
+                var secondaryError = Saml2SecondarySignature.Validate(samlToken.Assertion, validationParameters.SecondarySignatureValidationParameters,
+                    validationParameters.CryptoProviderFactory, MaximumTokenSizeInBytes, samlToken.Assertion.Id.Value,
+                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew);
+                if (secondaryError is not null)
+                    return secondaryError;
+            }
+            catch (Exception exception) when (exception is SecurityTokenException)
+            {
+                return new SignatureValidationError(
+                    new MessageDetail(LogMessages.IDX13960),
+                    SignatureValidationFailure.ValidationFailed,
+                    ValidationError.GetCurrentStackFrame(),
+                    exception);
+            }
+
             ValidationResult<ValidatedSignatureKey, ValidationError> signingKeyResult =
                 Validators.ValidateSignatureKeyInternal(
                     samlToken.SigningKey,
