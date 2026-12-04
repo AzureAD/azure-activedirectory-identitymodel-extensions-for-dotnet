@@ -7,6 +7,7 @@ using System.Linq;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Cose;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.IdentityModel.Tokens;
 using Xunit;
@@ -15,6 +16,375 @@ namespace Microsoft.IdentityModel.CborWebTokens.Tests;
 
 public class CwtTokenHandlerTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task EstsClaims_PreserveNamesAndValuesThroughSignatureValidation(bool binaryAudience, bool textTokenId)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        const string uuid = "00112233-4455-6677-8899-aabbccddeeff";
+        var uuidBytes = Convert.FromHexString("00112233445566778899AABBCCDDEEFF");
+        var aio = new byte[] { 251, 255, 0, 1 };
+        var kid = Enumerable.Range(0, 20).Select(i => (byte)i).ToArray();
+        issuer.Parameters.IssuerSigningKey.KeyId = Base64UrlEncoder.Encode(kid);
+        if (binaryAudience)
+            issuer.Parameters.ValidAudience = uuid;
+        var encoded = issuer.CreateEstsToken(binaryAudience: binaryAudience, textTokenId: textTokenId, writeExtension: writer =>
+        {
+            writer.WriteInt32(-65537); writer.WriteTextString("2.0");
+            writer.WriteInt32(-65538); writer.WriteByteString(uuidBytes);
+            writer.WriteInt32(-65539); writer.WriteUInt64(1);
+            writer.WriteInt32(-65540); writer.WriteByteString(uuidBytes);
+            writer.WriteInt32(-65541); writer.WriteByteString(uuidBytes);
+            writer.WriteInt32(-65542); writer.WriteByteString(aio);
+            writer.WriteInt32(-65543); writer.WriteTextString("Alice Example");
+            writer.WriteInt32(-65544); writer.WriteTextString("alice@example.test");
+            writer.WriteInt32(-65545); writer.WriteTextString("alice@example.test");
+            writer.WriteInt32(-65546); writer.WriteTextString("1");
+            writer.WriteInt32(-65547); writer.WriteUInt64(1700000000);
+            writer.WriteInt32(-65548); writer.WriteUInt64(1700000001);
+            writer.WriteInt32(-65549); writer.WriteStartArray(1); writer.WriteTextString("cp1"); writer.WriteEndArray();
+            writer.WriteInt32(-65550); writer.WriteStartMap(4);
+            writer.WriteTextString("custom"); writer.WriteTextString("extension");
+            writer.WriteTextString("flag"); writer.WriteBoolean(true);
+            writer.WriteTextString("counter"); writer.WriteInt64(42);
+            writer.WriteTextString("labels"); writer.WriteStartArray(1); writer.WriteTextString("one"); writer.WriteEndArray();
+            writer.WriteEndMap();
+            writer.WriteInt32(-65555); writer.WriteStartArray(1); writer.WriteTextString("state"); writer.WriteEndArray();
+            writer.WriteInt32(-68000); writer.WriteTextString("opaque-rh");
+            writer.WriteInt32(-68002); writer.WriteStartArray(2);
+            writer.WriteByteString(uuidBytes); writer.WriteTextString("text-group"); writer.WriteEndArray();
+            writer.WriteInt32(-68003); writer.WriteStartArray(1); writer.WriteByteString(uuidBytes); writer.WriteEndArray();
+            writer.WriteInt32(-68004); writer.WriteBoolean(true);
+            writer.WriteInt32(-68006); writer.WriteStartArray(1); writer.WriteTextString("pwd"); writer.WriteEndArray();
+            writer.WriteInt32(-68007); writer.WriteStartArray(1); writer.WriteTextString("c1"); writer.WriteEndArray();
+            writer.WriteInt32(-68008); writer.WriteByteString(new byte[] { 192, 0, 2, 1 });
+            writer.WriteInt32(-68009); writer.WriteUInt64(1700000002);
+            writer.WriteInt32(-68010); writer.WriteUInt64(1);
+        }, extensionCount: 24);
+        var handler = new CwtTokenHandler();
+        var parsed = handler.ReadCwtToken(encoded);
+
+        // Act
+        var result = await handler.ValidateTokenAsync(parsed, issuer.Parameters);
+
+        // Assert
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.Equal(encoded, parsed.EncodedToken);
+        Assert.Equal(Base64UrlEncoder.Encode(kid), parsed.KeyId);
+        Assert.Equal(issuer.Parameters.ValidAudience, Assert.Single(parsed.Audiences));
+        Assert.Equal(textTokenId ? "non-base64-token-id" : "BQY", parsed.Id);
+        Assert.Equal("alice", result.ClaimsIdentity.Name);
+        Assert.Equal("read write", result.ClaimsIdentity.FindFirst("scp")!.Value);
+        Assert.Equal("user", result.ClaimsIdentity.FindFirst("idtyp")!.Value);
+        Assert.Equal(new[] { "Reader", "Writer" }, result.ClaimsIdentity.FindAll("roles").Select(c => c.Value));
+        Assert.True(new ClaimsPrincipal(result.ClaimsIdentity).IsInRole("Reader"));
+        Assert.Equal("2.0", result.ClaimsIdentity.FindFirst("ver")!.Value);
+        foreach (var name in new[] { "azp", "oid", "tid", "wids" })
+            Assert.Equal(uuid, result.ClaimsIdentity.FindFirst(name)!.Value);
+        Assert.Equal(new[] { uuid, "text-group" }, result.ClaimsIdentity.FindAll("groups").Select(c => c.Value));
+        Assert.Equal(Convert.ToBase64String(aio), result.ClaimsIdentity.FindFirst("aio")!.Value);
+        Assert.Equal("Alice Example", result.ClaimsIdentity.FindFirst("name")!.Value);
+        Assert.Equal("alice@example.test", result.ClaimsIdentity.FindFirst("preferred_username")!.Value);
+        Assert.Equal("alice@example.test", result.ClaimsIdentity.FindFirst("email")!.Value);
+        Assert.Equal("1", result.ClaimsIdentity.FindFirst("acr")!.Value);
+        Assert.Equal("cp1", result.ClaimsIdentity.FindFirst("xms_cc")!.Value);
+        Assert.Equal("state", result.ClaimsIdentity.FindFirst("signin_state")!.Value);
+        Assert.Equal("opaque-rh", result.ClaimsIdentity.FindFirst("rh")!.Value);
+        Assert.Equal("pwd", result.ClaimsIdentity.FindFirst("amr")!.Value);
+        Assert.Equal("c1", result.ClaimsIdentity.FindFirst("acrs")!.Value);
+        Assert.Equal("192.0.2.1", result.ClaimsIdentity.FindFirst("ipaddr")!.Value);
+        Assert.Equal("extension", result.ClaimsIdentity.FindFirst("custom")!.Value);
+        Assert.Equal("one", result.ClaimsIdentity.FindFirst("labels")!.Value);
+        foreach (var name in new[] { "flag", "hasgroups" })
+        {
+            var claim = result.ClaimsIdentity.FindFirst(name)!;
+            Assert.Equal("true", claim.Value);
+            Assert.Equal(ClaimValueTypes.Boolean, claim.ValueType);
+        }
+        foreach (var (name, expected) in new[]
+        {
+            ("azpacr", 1L), ("auth_time", 1700000000L), ("xms_mfa_auth_time", 1700000001L),
+            ("xms_tcdt", 1700000002L), ("xms_idrel", 1L), ("counter", 42L),
+        })
+        {
+            Assert.True(parsed.TryGetPayloadValue<long>(name, out var value));
+            Assert.Equal(expected, value);
+            Assert.Equal(ClaimValueTypes.Integer64, result.ClaimsIdentity.FindFirst(name)!.ValueType);
+        }
+        Assert.DoesNotContain("ext_map", parsed.ClaimNames);
+        Assert.True(parsed.TryGetPayloadValue<byte[]>("aio", out var exportedAio));
+        exportedAio![0] ^= 1;
+        Assert.True(parsed.TryGetPayloadValue<byte[]>("aio", out var unchangedAio));
+        Assert.Equal(aio, unchangedAio);
+        Assert.True(parsed.TryGetPayloadValue<string[]>("groups", out var exportedGroups));
+        exportedGroups![0] = "Administrator";
+        Assert.True(parsed.TryGetPayloadValue<string[]>("groups", out var unchangedGroups));
+        Assert.Equal(uuid, unchangedGroups![0]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EstsValueFallbacks_PreserveTextAndUnsignedIntegers(bool unsignedInteger)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateEstsToken(writeExtension: writer =>
+        {
+            writer.WriteInt32(-65538); writer.WriteTextString("text-client");
+            writer.WriteInt32(-65540); writer.WriteTextString("text-object");
+            writer.WriteInt32(-65541); writer.WriteTextString("text-tenant");
+            writer.WriteInt32(-65542); writer.WriteTextString("opaque-aio");
+            writer.WriteInt32(-68008);
+            if (unsignedInteger) writer.WriteByteString(Convert.FromHexString("20010DB8000000000000000000000001"));
+            else writer.WriteTextString("unparsed-address");
+            writer.WriteInt32(-65539);
+            if (unsignedInteger) writer.WriteUInt64(ulong.MaxValue);
+            else writer.WriteTextString("non-numeric");
+        }, extensionCount: 6);
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.Equal("text-client", result.ClaimsIdentity.FindFirst("azp")!.Value);
+        Assert.Equal("text-object", result.ClaimsIdentity.FindFirst("oid")!.Value);
+        Assert.Equal("text-tenant", result.ClaimsIdentity.FindFirst("tid")!.Value);
+        Assert.Equal("opaque-aio", result.ClaimsIdentity.FindFirst("aio")!.Value);
+        Assert.Equal(unsignedInteger ? "2001:db8::1" : "unparsed-address", result.ClaimsIdentity.FindFirst("ipaddr")!.Value);
+        var claim = result.ClaimsIdentity.FindFirst("azpacr")!;
+        Assert.Equal(unsignedInteger ? "18446744073709551615" : "non-numeric", claim.Value);
+        Assert.Equal(unsignedInteger ? ClaimValueTypes.UInteger64 : ClaimValueTypes.String, claim.ValueType);
+    }
+
+    [Theory]
+    [InlineData("missing-alg")]
+    [InlineData("missing-kid")]
+    [InlineData("wrong-typ")]
+    [InlineData("text-typ")]
+    [InlineData("duplicate-typ")]
+    [InlineData("duplicate-kid")]
+    [InlineData("critical-header")]
+    [InlineData("oversized-kid")]
+    public async Task EstsProtectedHeaders_RejectMalformedOrUnsupportedValues(string mutation)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateEstsToken(writeHeaders: writer =>
+        {
+            if (mutation == "duplicate-typ")
+            {
+                writer.WriteStartMap(3);
+                writer.WriteInt32(1); writer.WriteInt32(-7);
+                writer.WriteInt32(16); writer.WriteInt32(61);
+                writer.WriteInt32(16); writer.WriteInt32(61);
+                writer.WriteEndMap();
+                return;
+            }
+            writer.WriteStartMap(mutation is "missing-alg" or "missing-kid" ? 2 : 3);
+            if (mutation != "missing-alg")
+            {
+                writer.WriteInt32(1); writer.WriteInt32(-7);
+            }
+            if (mutation != "missing-kid")
+            {
+                writer.WriteInt32(4);
+                writer.WriteByteString(mutation == "oversized-kid" ? new byte[33] : new byte[] { 1, 2, 3, 4 });
+            }
+            writer.WriteInt32(mutation switch { "duplicate-kid" => 4, "critical-header" => 2, _ => 16 });
+            if (mutation == "text-typ") writer.WriteTextString("application/cwt");
+            else if (mutation == "duplicate-kid") writer.WriteByteString(new byte[] { 5 });
+            else writer.WriteInt32(mutation == "wrong-typ" ? 62 : 61);
+            writer.WriteEndMap();
+        });
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        Assert.False(result.IsValid);
+        Assert.IsType<SecurityTokenMalformedException>(result.Exception);
+        Assert.Null(result.ClaimsIdentity);
+    }
+
+    [Theory]
+    [InlineData("duplicate-role")]
+    [InlineData("duplicate-scope")]
+    [InlineData("unknown-label")]
+    [InlineData("oversized-label")]
+    [InlineData("bad-uuid")]
+    [InlineData("bad-ip")]
+    [InlineData("bad-group")]
+    [InlineData("oversized-array")]
+    [InlineData("nested-extension")]
+    [InlineData("expanded-limit")]
+    [InlineData("duplicate-extension")]
+    [InlineData("duplicate-extension-reversed")]
+    [InlineData("duplicate-extension-map")]
+    public async Task EstsClaims_RejectAmbiguityUnsupportedValuesAndBounds(string mutation)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateEstsToken(writeExtension: writer =>
+        {
+            switch (mutation)
+            {
+                case "duplicate-role":
+                    writer.WriteTextString("roles"); writer.WriteStartArray(0); writer.WriteEndArray(); break;
+                case "duplicate-scope":
+                    writer.WriteTextString("scope"); writer.WriteTextString("admin"); break;
+                case "unknown-label":
+                    writer.WriteInt32(-65551); writer.WriteTextString("unknown"); break;
+                case "oversized-label":
+                    writer.WriteUInt64(ulong.MaxValue); writer.WriteTextString("unknown"); break;
+                case "bad-uuid":
+                    writer.WriteInt32(-65541); writer.WriteByteString(new byte[15]); break;
+                case "bad-ip":
+                    writer.WriteInt32(-68008); writer.WriteByteString(new byte[5]); break;
+                case "bad-group":
+                    writer.WriteInt32(-68002); writer.WriteStartArray(1);
+                    writer.WriteByteString(new byte[17]); writer.WriteEndArray(); break;
+                case "oversized-array":
+                    writer.WriteInt32(-65555); writer.WriteStartArray(65);
+                    for (var i = 0; i < 65; i++) writer.WriteTextString("value");
+                    writer.WriteEndArray(); break;
+                case "nested-extension":
+                    writer.WriteInt32(-65550); writer.WriteStartMap(1);
+                    writer.WriteTextString("extension"); writer.WriteStartMap(0); writer.WriteEndMap();
+                    writer.WriteEndMap(); break;
+                case "expanded-limit":
+                    writer.WriteInt32(-65550); writer.WriteStartMap(55);
+                    for (var i = 0; i < 55; i++)
+                    {
+                        writer.WriteTextString("extension" + i); writer.WriteTextString("value");
+                    }
+                    writer.WriteEndMap(); break;
+                case "duplicate-extension":
+                    writer.WriteTextString("custom"); writer.WriteTextString("first");
+                    writer.WriteInt32(-65550); writer.WriteStartMap(1);
+                    writer.WriteTextString("custom"); writer.WriteTextString("second"); writer.WriteEndMap(); break;
+                case "duplicate-extension-reversed":
+                    writer.WriteInt32(-65550); writer.WriteStartMap(1);
+                    writer.WriteTextString("custom"); writer.WriteTextString("first"); writer.WriteEndMap();
+                    writer.WriteTextString("custom"); writer.WriteTextString("second"); break;
+                case "duplicate-extension-map":
+                    writer.WriteTextString("ext_map"); writer.WriteStartMap(0); writer.WriteEndMap();
+                    writer.WriteInt32(-65550); writer.WriteStartMap(0); writer.WriteEndMap(); break;
+            }
+        }, extensionCount: mutation is "duplicate-extension" or "duplicate-extension-reversed" or "duplicate-extension-map" ? 2 : 1);
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        Assert.False(result.IsValid);
+        Assert.IsType<SecurityTokenMalformedException>(result.Exception);
+        Assert.Null(result.ClaimsIdentity);
+    }
+
+    [Theory]
+    [InlineData("roles")]
+    [InlineData("ROLES")]
+    [InlineData("tid")]
+    [InlineData("appid")]
+    [InlineData("uti")]
+    [InlineData("cnf")]
+    [InlineData("ext_map")]
+    public async Task EstsExtensionMap_CannotShadowRegisteredClaimsOrAliases(string name)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateEstsToken(writeExtension: writer =>
+        {
+            writer.WriteInt32(-65550); writer.WriteStartMap(1);
+            writer.WriteTextString(name); writer.WriteTextString("injected");
+            writer.WriteEndMap();
+        }, extensionCount: 1);
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        Assert.False(result.IsValid);
+        Assert.IsType<SecurityTokenMalformedException>(result.Exception);
+        Assert.Null(result.ClaimsIdentity);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EstsConfirmation_CanBeInspectedButNeverAuthenticatesAsBearer(bool textValue)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateEstsToken(writeExtension: writer =>
+        {
+            writer.WriteInt32(8);
+            if (textValue) writer.WriteTextString("{\"kid\":\"AQID\"}");
+            else
+            {
+                writer.WriteStartMap(1);
+                writer.WriteTextString("kid"); writer.WriteByteString(new byte[] { 1, 2, 3 });
+                writer.WriteEndMap();
+            }
+        }, extensionCount: 1);
+        var handler = new CwtTokenHandler();
+        var parsed = handler.ReadCwtToken(encoded);
+
+        // Act
+        var result = await handler.ValidateTokenAsync(parsed, issuer.Parameters);
+
+        // Assert
+        if (textValue)
+        {
+            Assert.True(parsed.TryGetPayloadValue<string>("cnf", out var confirmation));
+            Assert.Equal("{\"kid\":\"AQID\"}", confirmation);
+        }
+        else
+        {
+            Assert.True(parsed.TryGetPayloadValue<JsonElement>("cnf", out var confirmation));
+            Assert.Equal("AQID", confirmation.GetProperty("kid").GetString());
+        }
+        Assert.False(result.IsValid);
+        Assert.IsType<SecurityTokenValidationException>(result.Exception);
+        Assert.Null(result.ClaimsIdentity);
+        Assert.Null(parsed.SigningKey);
+    }
+
+    [Theory]
+    [InlineData("signature", typeof(SecurityTokenInvalidSignatureException))]
+    [InlineData("issuer", typeof(SecurityTokenInvalidIssuerException))]
+    [InlineData("audience", typeof(SecurityTokenInvalidAudienceException))]
+    [InlineData("expired", typeof(SecurityTokenExpiredException))]
+    public async Task EstsClaims_DoNotBypassSignatureOrTrustValidation(string mutation, Type exceptionType)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        issuer.Parameters.ValidAudience = "00112233-4455-6677-8899-aabbccddeeff";
+        var encoded = issuer.CreateEstsToken(binaryAudience: true, expired: mutation == "expired");
+        if (mutation == "signature")
+        {
+            var bytes = Base64UrlEncoder.DecodeBytes(encoded);
+            bytes[^1] ^= 1;
+            encoded = Base64UrlEncoder.Encode(bytes);
+        }
+        else if (mutation == "issuer") issuer.Parameters.ValidIssuer = "https://other.example.test";
+        else if (mutation == "audience") issuer.Parameters.ValidAudience = "api://other";
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        Assert.False(result.IsValid);
+        Assert.IsType(exceptionType, result.Exception);
+        Assert.Null(result.ClaimsIdentity);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -244,6 +614,7 @@ public class CwtTokenHandlerTests
     [InlineData("expired", typeof(SecurityTokenExpiredException))]
     [InlineData("algorithm", typeof(SecurityTokenInvalidAlgorithmException))]
     [InlineData("issuer-hook", typeof(SecurityTokenValidationException))]
+    [InlineData("async-issuer-hook", typeof(SecurityTokenValidationException))]
     [InlineData("disabled-lifetime", typeof(SecurityTokenValidationException))]
     public async Task InvalidTrustOrPolicy_ReturnsFailureWithoutIdentity(string mutation, Type exceptionType)
     {
@@ -261,6 +632,7 @@ public class CwtTokenHandlerTests
             case "audience": issuer.Parameters.ValidAudience = "api://other"; break;
             case "algorithm": issuer.Parameters.ValidAlgorithms = new[] { SecurityAlgorithms.RsaSha256 }; break;
             case "issuer-hook": issuer.Parameters.IssuerValidator = (_, _, _) => "https://issuer.example.test"; break;
+            case "async-issuer-hook": issuer.Parameters.IssuerValidatorAsync = (_, _, _) => new ValueTask<string>("https://issuer.example.test"); break;
             case "disabled-lifetime": issuer.Parameters.ValidateLifetime = false; break;
         }
 
@@ -432,6 +804,63 @@ public class CwtTokenHandlerTests
                 bytes = tagged.Encode();
             }
             return Base64UrlEncoder.Encode(bytes);
+        }
+
+        public string CreateEstsToken(Action<CborWriter>? writeExtension = null, int extensionCount = 0,
+            Action<CborWriter>? writeHeaders = null, bool binaryAudience = false, bool textTokenId = false, bool expired = false)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var payload = new CborWriter(CborConformanceMode.Lax);
+            payload.WriteStartMap(10 + extensionCount);
+            payload.WriteInt32(1); payload.WriteTextString("https://issuer.example.test");
+            payload.WriteInt32(2); payload.WriteTextString("alice");
+            payload.WriteInt32(3);
+            if (binaryAudience) payload.WriteByteString(Convert.FromHexString("00112233445566778899AABBCCDDEEFF"));
+            else payload.WriteTextString("api://resource");
+            payload.WriteInt32(4); payload.WriteInt64(now + (expired ? -3600 : 3600));
+            payload.WriteInt32(5); payload.WriteInt64(now - 7200);
+            payload.WriteInt32(6); payload.WriteInt64(now - 7200);
+            payload.WriteInt32(7);
+            if (textTokenId) payload.WriteTextString("non-base64-token-id");
+            else payload.WriteByteString(new byte[] { 5, 6 });
+            payload.WriteInt32(9); payload.WriteTextString("read write");
+            payload.WriteInt32(-68005); payload.WriteTextString("user");
+            payload.WriteInt32(-68001); payload.WriteStartArray(2);
+            payload.WriteTextString("Reader"); payload.WriteTextString("Writer"); payload.WriteEndArray();
+            writeExtension?.Invoke(payload);
+            payload.WriteEndMap();
+
+            var headers = new CborWriter(CborConformanceMode.Lax);
+            if (writeHeaders is not null) writeHeaders(headers);
+            else
+            {
+                headers.WriteStartMap(3);
+                headers.WriteInt32(1); headers.WriteInt32(-7);
+                headers.WriteInt32(4); headers.WriteByteString(Base64UrlEncoder.DecodeBytes(Parameters.IssuerSigningKey.KeyId));
+                headers.WriteInt32(16); headers.WriteInt32(61);
+                headers.WriteEndMap();
+            }
+            var protectedBytes = headers.Encode();
+            var payloadBytes = payload.Encode();
+            var signatureInput = new CborWriter();
+            signatureInput.WriteStartArray(4);
+            signatureInput.WriteTextString("Signature1");
+            signatureInput.WriteByteString(protectedBytes);
+            signatureInput.WriteByteString(Array.Empty<byte>());
+            signatureInput.WriteByteString(payloadBytes);
+            signatureInput.WriteEndArray();
+            var signature = _privateKey.SignData(signatureInput.Encode(), HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+            var token = new CborWriter();
+            token.WriteTag((CborTag)61);
+            token.WriteTag((CborTag)18);
+            token.WriteStartArray(4);
+            token.WriteByteString(protectedBytes);
+            token.WriteStartMap(0); token.WriteEndMap();
+            token.WriteByteString(payloadBytes);
+            token.WriteByteString(signature);
+            token.WriteEndArray();
+            return Base64UrlEncoder.Encode(token.Encode());
         }
 
         public void Dispose()

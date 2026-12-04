@@ -22,7 +22,11 @@ namespace Microsoft.IdentityModel.CborWebTokens
         NotBefore = 5,
         /// <summary>Issued-at time (iat).</summary>
         IssuedAt = 6,
-        /// <summary>Byte-string CWT identifier (cti), projected as jti.</summary>
+        /// <summary>CWT identifier (cti), projected as jti; text is accepted for issuer compatibility.</summary>
         CwtId = 7,
+        /// <summary>Confirmation (cnf), readable but requiring separate proof-of-possession validation.</summary>
+        Confirmation = 8,
+        /// <summary>Scope, projected as scp.</summary>
+        Scope = 9,
     }
 }

@@ -1,12 +1,14 @@
 #nullable enable
 Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
 Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.Audience = 3 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.Confirmation = 8 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
 Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.CwtId = 7 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
 Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.ExpirationTime = 4 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
 Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.IssuedAt = 6 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
 Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.Issuer = 1 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
 Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.NotBefore = 5 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
 Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.Reserved = 0 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.Scope = 9 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
 Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.Subject = 2 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Algorithm.get -> string!

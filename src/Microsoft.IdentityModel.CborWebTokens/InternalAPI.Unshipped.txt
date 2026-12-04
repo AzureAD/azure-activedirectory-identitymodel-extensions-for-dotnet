@@ -1,4 +1,7 @@
 #nullable enable
+Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Message.get -> System.Security.Cryptography.Cose.CoseSign1Message!
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.GetClaims(string! issuer) -> System.Collections.Generic.IEnumerable<System.Security.Claims.Claim!>!
 static Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Read(string! encodedToken) -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken!
+static Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping.GetClaimName(int label) -> string!
+static Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping.IsProtectedExtensionClaimName(string! name) -> bool

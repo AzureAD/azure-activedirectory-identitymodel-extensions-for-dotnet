@@ -1,0 +1,104 @@
+// Copyright (c) Microsoft Corporation. All rights reserved.
+// Licensed under the MIT License.
+
+using System;
+using System.Collections.Generic;
+
+namespace Microsoft.IdentityModel.CborWebTokens;
+
+internal static class CwtClaimTypeMapping
+{
+    private static readonly Dictionary<int, string> IanaClaimNamesByLabel = new()
+    {
+        [(int)CwtClaimKey.Issuer] = "iss",
+        [(int)CwtClaimKey.Subject] = "sub",
+        [(int)CwtClaimKey.Audience] = "aud",
+        [(int)CwtClaimKey.ExpirationTime] = "exp",
+        [(int)CwtClaimKey.NotBefore] = "nbf",
+        [(int)CwtClaimKey.IssuedAt] = "iat",
+        [(int)CwtClaimKey.CwtId] = "cti",
+        [(int)CwtClaimKey.Confirmation] = "cnf",
+        [(int)CwtClaimKey.Scope] = "scp",
+    };
+
+    private static readonly Dictionary<int, string> MicrosoftClaimNamesByLabel = new()
+    {
+        [(int)MicrosoftClaimKey.Version] = "ver",
+        [(int)MicrosoftClaimKey.AuthorizedParty] = "azp",
+        [(int)MicrosoftClaimKey.AuthorizedPartyAuthenticationClassReference] = "azpacr",
+        [(int)MicrosoftClaimKey.ObjectId] = "oid",
+        [(int)MicrosoftClaimKey.TenantId] = "tid",
+        [(int)MicrosoftClaimKey.Aio] = "aio",
+        [(int)MicrosoftClaimKey.Name] = "name",
+        [(int)MicrosoftClaimKey.PreferredUsername] = "preferred_username",
+        [(int)MicrosoftClaimKey.Email] = "email",
+        [(int)MicrosoftClaimKey.AuthenticationContextClassReference] = "acr",
+        [(int)MicrosoftClaimKey.AuthenticationTime] = "auth_time",
+        [(int)MicrosoftClaimKey.MultifactorAuthenticationTime] = "xms_mfa_auth_time",
+        [(int)MicrosoftClaimKey.ClientCapabilities] = "xms_cc",
+        [(int)MicrosoftClaimKey.ExtensionMap] = "ext_map",
+        [(int)MicrosoftClaimKey.SignInState] = "signin_state",
+        [(int)MicrosoftClaimKey.Rh] = "rh",
+        [(int)MicrosoftClaimKey.Roles] = "roles",
+        [(int)MicrosoftClaimKey.Groups] = "groups",
+        [(int)MicrosoftClaimKey.WellKnownIds] = "wids",
+        [(int)MicrosoftClaimKey.HasGroups] = "hasgroups",
+        [(int)MicrosoftClaimKey.IdentityType] = "idtyp",
+        [(int)MicrosoftClaimKey.AuthenticationMethods] = "amr",
+        [(int)MicrosoftClaimKey.AuthenticationContexts] = "acrs",
+        [(int)MicrosoftClaimKey.IpAddress] = "ipaddr",
+        [(int)MicrosoftClaimKey.TenantCreationTime] = "xms_tcdt",
+        [(int)MicrosoftClaimKey.IdentityRelationship] = "xms_idrel",
+    };
+
+    private static readonly HashSet<string> ProtectedExtensionClaimNames = CreateProtectedExtensionClaimNames();
+
+    internal static string GetClaimName(int label)
+    {
+        if (IanaClaimNamesByLabel.TryGetValue(label, out var name)
+            || MicrosoftClaimNamesByLabel.TryGetValue(label, out name))
+            return name;
+        throw new FormatException("Unknown label in experimental claims profile.");
+    }
+
+    internal static bool IsProtectedExtensionClaimName(string name) => ProtectedExtensionClaimNames.Contains(name);
+
+    private static HashSet<string> CreateProtectedExtensionClaimNames()
+    {
+        var names = new HashSet<string>(IanaClaimNamesByLabel.Values, StringComparer.OrdinalIgnoreCase);
+        names.UnionWith(MicrosoftClaimNamesByLabel.Values);
+        names.UnionWith(new[] { "jti", "uti", "scope", "appid", "appidacr", "xms_mfa_time", "xms_kw", "haswids" });
+        return names;
+    }
+
+    // Proposed Microsoft private-use assignments, not IANA registrations.
+    private enum MicrosoftClaimKey
+    {
+        Version = -65537,
+        AuthorizedParty = -65538,
+        AuthorizedPartyAuthenticationClassReference = -65539,
+        ObjectId = -65540,
+        TenantId = -65541,
+        Aio = -65542,
+        Name = -65543,
+        PreferredUsername = -65544,
+        Email = -65545,
+        AuthenticationContextClassReference = -65546,
+        AuthenticationTime = -65547,
+        MultifactorAuthenticationTime = -65548,
+        ClientCapabilities = -65549,
+        ExtensionMap = -65550,
+        SignInState = -65555,
+        Rh = -68000,
+        Roles = -68001,
+        Groups = -68002,
+        WellKnownIds = -68003,
+        HasGroups = -68004,
+        IdentityType = -68005,
+        AuthenticationMethods = -68006,
+        AuthenticationContexts = -68007,
+        IpAddress = -68008,
+        TenantCreationTime = -68009,
+        IdentityRelationship = -68010,
+    }
+}

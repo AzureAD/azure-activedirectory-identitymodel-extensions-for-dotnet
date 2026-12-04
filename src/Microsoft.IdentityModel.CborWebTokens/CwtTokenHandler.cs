@@ -45,7 +45,7 @@ public sealed class CwtTokenHandler : TokenHandler
             return CwtSecurityToken.Read(token);
         }
         catch (Exception ex) when (ex is FormatException or CborContentException or InvalidOperationException
-            or ArgumentException or CryptographicException)
+            or ArgumentException or CryptographicException or OverflowException)
         {
             throw LogHelper.LogExceptionMessage(new SecurityTokenMalformedException("CWT does not match the experimental profile.", ex));
         }
@@ -86,6 +86,8 @@ public sealed class CwtTokenHandler : TokenHandler
 
             var parameters = validationParameters.Clone();
             RequireSupportedParameters(parameters);
+            if (cwt.TryGetPayloadValue<object>("cnf", out _))
+                throw new SecurityTokenValidationException("Confirmation claims require proof-of-possession validation, which this handler does not support.");
             var key = ResolveKey(cwt, parameters);
             Validators.ValidateAlgorithm(cwt.Algorithm, key, cwt, parameters);
             VerifySignature(cwt, key, parameters);
@@ -176,7 +178,7 @@ public sealed class CwtTokenHandler : TokenHandler
 
     private static void RequireSupportedParameters(TokenValidationParameters parameters)
     {
-        if (parameters.ConfigurationManager is not null || parameters.IssuerValidator is not null
+        if (parameters.ConfigurationManager is not null || parameters.IssuerValidator is not null || parameters.IssuerValidatorAsync is not null
             || parameters.IssuerValidatorUsingConfiguration is not null || parameters.AudienceValidator is not null
             || parameters.SignatureValidator is not null || parameters.SignatureValidatorUsingConfiguration is not null
             || parameters.IssuerSigningKeyResolver is not null || parameters.IssuerSigningKeyResolverUsingConfiguration is not null
