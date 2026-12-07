@@ -43,6 +43,9 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             BaseConfiguration configuration,
             CancellationToken cancellationToken)
         {
+            if (jwtToken.InnerToken is not null)
+                jwtToken.InnerToken.SecondarySigningKey = null;
+
             try
             {
                 TokenValidationResult tokenValidationResult = ReadToken(DecryptToken(jwtToken, validationParameters, configuration), validationParameters);
@@ -95,6 +98,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             BaseConfiguration configuration,
             CancellationToken cancellationToken)
         {
+            jsonWebToken.SecondarySigningKey = null;
             try
             {
                 TokenValidationResult tokenValidationResult;
@@ -746,6 +750,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             BaseConfiguration configuration,
             CancellationToken cancellationToken)
         {
+            jsonWebToken.SecondarySigningKey = null;
             var expires = jsonWebToken.HasPayloadClaim(JwtRegisteredClaimNames.Exp) ? (DateTime?)jsonWebToken.ValidTo : null;
             var notBefore = jsonWebToken.HasPayloadClaim(JwtRegisteredClaimNames.Nbf) ? (DateTime?)jsonWebToken.ValidFrom : null;
 

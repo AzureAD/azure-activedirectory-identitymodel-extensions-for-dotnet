@@ -69,6 +69,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                         ValidationError.GetCurrentStackFrame());
             }
 
+            samlToken.SecondarySigningKey = null;
             if (samlToken.Assertion is null)
             {
                 return new ValidationError(

@@ -42,6 +42,19 @@ namespace Microsoft.IdentityModel.Tokens
         /// <remarks><see cref="ISecurityTokenValidator"/>.ValidateToken(...) can this value when a <see cref="SecurityKey"/> is used to successfully validate a signature.</remarks>
         public abstract SecurityKey SigningKey { get; set; }
 
+#nullable enable
+        /// <summary>
+        /// Gets the <see cref="SecurityKey"/> that successfully validated the secondary signature and its key policy.
+        /// </summary>
+        /// <remarks>
+        /// This value is <see langword="null"/> when no secondary signature has been validated, including when
+        /// secondary signature validation is not configured. It is reset when the token is revalidated.
+        /// A non-null value does not indicate that the entire token passed validation; callers must check the validation result.
+        /// For an encrypted token, this value belongs to the decrypted signed token, not the encryption envelope.
+        /// </remarks>
+        public SecurityKey? SecondarySigningKey { get; internal set; }
+#nullable restore
+
         /// <summary>
         /// This must be overridden to get the time when this <see cref="SecurityToken"/> was Valid.
         /// </summary>

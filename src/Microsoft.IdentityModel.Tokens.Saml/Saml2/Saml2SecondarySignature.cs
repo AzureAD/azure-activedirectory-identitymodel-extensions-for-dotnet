@@ -111,6 +111,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             CryptoProviderFactory cryptoProviderFactory, int maximumSize, string consumedId,
             SecurityToken securityToken, TimeProvider timeProvider, TimeSpan clockSkew, ITelemetryClient telemetryClient)
         {
+            securityToken.SecondarySigningKey = null;
             if (parameters is null)
                 return null;
 
@@ -269,6 +270,9 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                     if (verified)
                     {
                         var keyError = parameters.ValidateSigningKey(key, securityToken, timeProvider, clockSkew);
+                        if (keyError is null)
+                            securityToken.SecondarySigningKey = key;
+
                         if (keyError is null || keyError.InnerException is not null)
                             return keyError;
 

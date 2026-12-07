@@ -148,6 +148,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             TimeProvider timeProvider,
             TimeSpan clockSkew)
         {
+            token.SecondarySigningKey = null;
             if (parameters is null)
                 return null;
 
@@ -408,6 +409,9 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     if (verified)
                     {
                         var keyError = parameters.ValidateSigningKey(key, token, timeProvider, clockSkew);
+                        if (keyError is null)
+                            token.SecondarySigningKey = key;
+
                         if (keyError is null || keyError.InnerException is not null)
                             return keyError;
 

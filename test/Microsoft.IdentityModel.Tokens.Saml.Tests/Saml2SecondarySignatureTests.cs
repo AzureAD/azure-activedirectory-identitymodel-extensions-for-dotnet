@@ -194,7 +194,12 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             // Act / Assert
             await fixture.AssertValidation(encoded, expected, policy, exceptionType: exceptionType,
                 innerMessage: scenario == "algorithm-throw" ? "secondary algorithm callback"
-                    : scenario == "key-throw" ? "secondary key callback" : null);
+                    : scenario == "key-throw" ? "secondary key callback" : null,
+                assertValidatedToken: token =>
+                {
+                    Assert.Same(scenario == "primary-only" ? null : fixture.SecondaryKey, token.SecondarySigningKey);
+                    Assert.Same(fixture.PrimaryKey, token.SigningKey);
+                });
             Assert.Equal(scenario == "primary-only" || scenario == "empty-algorithms-no-key" || scenario == "not-allowed" || scenario == "unsupported-key"
                 || scenario == "bad-content" || scenario == "empty-algorithms-bad-content"
                 ? 0 : scenario == "rollover" ? 6 : 3, algorithmCalls);
@@ -202,6 +207,48 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                 || scenario == "empty-algorithms-no-key" || scenario == "not-allowed" || scenario == "unsupported-key" || scenario == "bad-proof"
                 || scenario == "bad-content" || scenario == "empty-algorithms-bad-content"
                 ? 0 : scenario == "rollover" ? 6 : 3, keyCalls);
+        }
+
+        [Theory]
+        [InlineData("ignored")]
+        [InlineData("key-reject")]
+        [InlineData("early-failure")]
+        public async Task SecondarySigningKey_Revalidation_DoesNotRetainPreviousKey(string scenario)
+        {
+            // Arrange
+            using var fixture = new Fixture();
+            var policy = fixture.Policy();
+            policy.SigningKeyValidator = (_, token) =>
+            {
+                Assert.Null(token.SecondarySigningKey);
+                return true;
+            };
+            var parameters = fixture.ResultParameters(policy);
+            var token = fixture.Handler.ReadToken(fixture.Create());
+            var handler = (IResultBasedValidation)fixture.Handler;
+
+            // Act / Assert
+            var result = await handler.ValidateTokenAsync(token, parameters, new CallContext());
+            Assert.True(result.Succeeded, result.Succeeded ? null : result.Error.Message);
+            Assert.Same(fixture.SecondaryKey, token.SecondarySigningKey);
+            Assert.Same(fixture.PrimaryKey, token.SigningKey);
+            if (scenario == "ignored")
+                parameters.SecondarySignatureValidationParameters = null;
+            else if (scenario == "key-reject")
+                policy.SigningKeyValidator = (_, validatedToken) =>
+                {
+                    Assert.Null(validatedToken.SecondarySigningKey);
+                    return false;
+                };
+            else
+            {
+                parameters.ValidAudiences.Clear();
+                parameters.ValidAudiences.Add("different-audience");
+            }
+
+            result = await handler.ValidateTokenAsync(token, parameters, new CallContext());
+            Assert.Equal(scenario == "ignored", result.Succeeded);
+            Assert.Null(token.SecondarySigningKey);
         }
 
         [Theory]
@@ -337,7 +384,8 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             SecondarySignatureValidationParameters policy = configured ? fixture.Policy(required) : null;
 
             // Act / Assert
-            await fixture.AssertValidation(token, !configured || !required, policy);
+            await fixture.AssertValidation(token, !configured || !required, policy,
+                assertValidatedToken: validatedToken => Assert.Null(validatedToken.SecondarySigningKey));
         }
 
         [Theory]
@@ -359,11 +407,14 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             await fixture.AssertValidation(token, true, policy);
             var primaryResult = await fixture.Handler.ValidateTokenAsync(token, fixture.Parameters(policy));
             Assert.Same(fixture.PrimaryKey, primaryResult.SecurityToken.SigningKey);
+            Assert.Same(fixture.SecondaryKey, primaryResult.SecurityToken.SecondarySigningKey);
             fixture.Handler.ValidateToken(token, fixture.Parameters(policy), out SecurityToken validated);
             Assert.Same(fixture.PrimaryKey, validated.SigningKey);
+            Assert.Same(fixture.SecondaryKey, validated.SecondarySigningKey);
             using var reader = XmlReader.Create(new StringReader(token), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
             fixture.Handler.ValidateToken(reader, fixture.Parameters(policy), out validated);
             Assert.Same(fixture.PrimaryKey, validated.SigningKey);
+            Assert.Same(fixture.SecondaryKey, validated.SecondarySigningKey);
         }
 
         [Fact]
@@ -887,7 +938,8 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             }
 
             internal async Task AssertValidation(string token, bool expected, SecondarySignatureValidationParameters policy,
-                TimeProvider timeProvider = null, Type exceptionType = null, string innerMessage = null, TimeSpan? clockSkew = null)
+                TimeProvider timeProvider = null, Type exceptionType = null, string innerMessage = null, TimeSpan? clockSkew = null,
+                Action<SecurityToken> assertValidatedToken = null)
             {
                 var classicParameters = Parameters(policy);
                 var resultParameters = ResultParameters(policy);
@@ -902,6 +954,13 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                 SecurityToken read = Handler.ReadToken(token);
                 var preread = await ((IResultBasedValidation)Handler).ValidateTokenAsync(read, resultParameters, new CallContext());
                 Assert.Equal(expected, preread.Succeeded);
+                if (expected)
+                {
+                    assertValidatedToken?.Invoke(classic.SecurityToken);
+                    assertValidatedToken?.Invoke(experimental.Result.SecurityToken);
+                    assertValidatedToken?.Invoke(preread.Result.SecurityToken);
+                }
+
                 if (!expected && exceptionType != null)
                 {
                     Assert.IsType(exceptionType, classic.Exception);

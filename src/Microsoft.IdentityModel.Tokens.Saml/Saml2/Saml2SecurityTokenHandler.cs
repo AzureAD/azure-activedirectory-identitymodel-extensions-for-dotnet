@@ -274,6 +274,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
         private ClaimsPrincipal ValidateToken(Saml2SecurityToken samlToken, string token, TokenValidationParameters validationParameters, out SecurityToken validatedToken)
         {
+            samlToken.SecondarySigningKey = null;
             if (validationParameters.SecondarySignatureValidationParameters is not null)
             {
                 // A primary-signature delegate may return a different object, but cannot remove a proof from the input.

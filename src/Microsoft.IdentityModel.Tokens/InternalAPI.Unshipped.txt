@@ -1,4 +1,5 @@
 const Microsoft.IdentityModel.Tokens.AppContextSwitches.UseCapitalizedXMLTypeAttrSwitch = "Switch.Microsoft.IdentityModel.UseCapitalizedXMLTypeAttr" -> string
+Microsoft.IdentityModel.Tokens.SecurityToken.SecondarySigningKey.set -> void
 const Microsoft.IdentityModel.Tokens.LogMessages.IDX10279 = "IDX10279: Secondary AlgorithmValidator returned false for algorithm '{0}', securityKey: '{1}'." -> string
 const Microsoft.IdentityModel.Tokens.LogMessages.IDX10280 = "IDX10280: Secondary AlgorithmValidator threw an exception, see inner exception." -> string
 const Microsoft.IdentityModel.Tokens.LogMessages.IDX10281 = "IDX10281: Secondary SigningKeyValidator returned false, securityKey: '{0}'." -> string
