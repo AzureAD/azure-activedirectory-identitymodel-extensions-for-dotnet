@@ -360,6 +360,195 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             Assert.IsType<SecurityTokenReplayDetectedException>(result.Error.GetException());
         }
 
+        [Theory]
+        [InlineData(false, false, false)]
+        [InlineData(true, false, false)]
+        [InlineData(false, true, false)]
+        [InlineData(false, false, true)]
+        [InlineData(true, false, true)]
+        [InlineData(false, true, true)]
+        public async Task SecondaryFailure_WithActor_DoesNotConsumeActorReplayCache(
+            bool signatureLast, bool useSignatureDelegate, bool actorSecondary)
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            string actor = handler.CreateToken(Descriptor(actorSecondary));
+            var descriptor = Descriptor();
+            descriptor.Claims.Add("actort", actor);
+            string token = handler.CreateToken(descriptor);
+            var classicCache = new ReplayCache();
+            var classicActorCache = new ReplayCache();
+            var resultCache = new ReplayCache();
+            var resultActorCache = new ReplayCache();
+            var calls = new List<string>();
+            var classicActor = ValidationUtils.CreateTokenValidationParameters();
+            classicActor.ValidateTokenReplay = true;
+            classicActor.TokenReplayCache = classicActorCache;
+            classicActor.SecondarySignatureValidationParameters = actorSecondary ? SecondaryParameters(true) : null;
+            classicActor.IssuerValidator = (issuer, _, _) =>
+            {
+                calls.Add("actor");
+                return issuer;
+            };
+            var classic = ValidationUtils.CreateTokenValidationParameters();
+            classic.ValidateSignatureLast = signatureLast;
+            classic.ValidateActor = true;
+            classic.ActorValidationParameters = classicActor;
+            classic.ValidateTokenReplay = true;
+            classic.TokenReplayCache = classicCache;
+            classic.SecondarySignatureValidationParameters = SecondaryParameters(true);
+            classic.SecondarySignatureValidationParameters.SigningKeys.Clear();
+            classic.SecondarySignatureValidationParameters.SigningKeyValidator = (_, _) =>
+            {
+                calls.Add("secondary");
+                return true;
+            };
+            if (useSignatureDelegate)
+                classic.SignatureValidator = (value, _) => handler.ReadJsonWebToken(value);
+
+            var resultActor = ValidationUtils.CreateValidationParameters();
+            resultActor.TokenReplayCache = resultActorCache;
+            resultActor.SecondarySignatureValidationParameters = actorSecondary ? SecondaryParameters(true) : null;
+            var resultBased = ValidationUtils.CreateValidationParameters();
+            resultBased.ValidateActor = true;
+            resultBased.ActorValidationParameters = resultActor;
+            resultBased.TokenReplayCache = resultCache;
+            resultBased.SecondarySignatureValidationParameters = SecondaryParameters(true);
+            resultBased.SecondarySignatureValidationParameters.SigningKeys.Clear();
+            var resultHandler = (IResultBasedValidation)handler;
+
+            // Act / Assert
+            var classicResult = await handler.ValidateTokenAsync(token, classic);
+            var result = await resultHandler.ValidateTokenAsync(token, resultBased, new CallContext());
+            Assert.False(classicResult.IsValid);
+            Assert.IsType<SecurityTokenInvalidSignatureException>(classicResult.Exception);
+            Assert.False(result.Succeeded);
+            Assert.False(classicCache.TryFind(token));
+            Assert.False(resultCache.TryFind(token));
+            Assert.False(classicActorCache.TryFind(actor));
+            Assert.False(resultActorCache.TryFind(actor));
+            Assert.Empty(calls);
+
+            classic.SecondarySignatureValidationParameters.SigningKeys.Add(SecondaryCredentials.Key);
+            resultBased.SecondarySignatureValidationParameters.SigningKeys.Add(SecondaryCredentials.Key);
+            if (actorSecondary)
+            {
+                classicActor.SecondarySignatureValidationParameters.SigningKeys.Clear();
+                resultActor.SecondarySignatureValidationParameters.SigningKeys.Clear();
+                classicResult = await handler.ValidateTokenAsync(token, classic);
+                result = await resultHandler.ValidateTokenAsync(token, resultBased, new CallContext());
+                Assert.False(classicResult.IsValid);
+                Assert.IsType<SecurityTokenInvalidSignatureException>(classicResult.Exception);
+                Assert.False(result.Succeeded);
+                Assert.False(classicCache.TryFind(token));
+                Assert.False(resultCache.TryFind(token));
+                Assert.False(classicActorCache.TryFind(actor));
+                Assert.False(resultActorCache.TryFind(actor));
+                classicActor.SecondarySignatureValidationParameters.SigningKeys.Add(SecondaryCredentials.Key);
+                resultActor.SecondarySignatureValidationParameters.SigningKeys.Add(SecondaryCredentials.Key);
+            }
+
+            calls.Clear();
+            classicResult = await handler.ValidateTokenAsync(token, classic);
+            result = await resultHandler.ValidateTokenAsync(token, resultBased, new CallContext());
+            Assert.True(classicResult.IsValid, classicResult.Exception?.ToString());
+            Assert.True(result.Succeeded, result.Succeeded ? null : result.Error.Message);
+            Assert.True(classicCache.TryFind(token));
+            Assert.True(resultCache.TryFind(token));
+            Assert.True(classicActorCache.TryFind(actor));
+            Assert.True(resultActorCache.TryFind(actor));
+            Assert.Equal(new[] { "secondary", "actor" }, calls);
+
+            classicResult = await handler.ValidateTokenAsync(token, classic);
+            result = await resultHandler.ValidateTokenAsync(token, resultBased, new CallContext());
+            Assert.False(classicResult.IsValid);
+            Assert.IsType<SecurityTokenReplayDetectedException>(classicResult.Exception);
+            Assert.False(result.Succeeded);
+            Assert.IsType<SecurityTokenReplayDetectedException>(result.Error.GetException());
+        }
+
+        [Theory]
+        [InlineData("type", false, false)]
+        [InlineData("type", true, false)]
+        [InlineData("type", false, true)]
+        [InlineData("key", false, false)]
+        [InlineData("key", true, false)]
+        [InlineData("key", false, true)]
+        public async Task SecondaryEnabled_OuterFailure_DoesNotValidateActor(
+            string failure, bool signatureLast, bool useSignatureDelegate)
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            string actor = handler.CreateToken(Descriptor(false));
+            var descriptor = Descriptor();
+            descriptor.Claims.Add("actort", actor);
+            string token = handler.CreateToken(descriptor);
+            var cache = new ReplayCache();
+            var actorParameters = ValidationUtils.CreateTokenValidationParameters();
+            actorParameters.ValidateTokenReplay = true;
+            actorParameters.TokenReplayCache = cache;
+            int actorCalls = 0;
+            actorParameters.IssuerValidator = (issuer, _, _) =>
+            {
+                actorCalls++;
+                return issuer;
+            };
+            var parameters = ValidationUtils.CreateTokenValidationParameters();
+            parameters.ValidateSignatureLast = signatureLast;
+            parameters.ValidateActor = true;
+            parameters.ActorValidationParameters = actorParameters;
+            parameters.SecondarySignatureValidationParameters = SecondaryParameters(true);
+            if (failure == "type")
+                parameters.ValidTypes = new[] { "unexpected-type" };
+            else
+                parameters.IssuerSigningKeyValidator = (_, _, _) => false;
+            if (useSignatureDelegate)
+                parameters.SignatureValidator = (value, _) => handler.ReadJsonWebToken(value);
+
+            // Act
+            var result = await handler.ValidateTokenAsync(token, parameters);
+
+            // Assert
+            Assert.False(result.IsValid);
+            Assert.IsType(failure == "type" ? typeof(SecurityTokenInvalidTypeException) : typeof(SecurityTokenInvalidSigningKeyException),
+                result.Exception);
+            Assert.Equal(0, actorCalls);
+            Assert.False(cache.TryFind(actor));
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public async Task PrimaryOnly_ActorValidation_PreservesOrdering(bool signatureLast, bool useSignatureDelegate)
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            string actor = handler.CreateToken(Descriptor(false));
+            var descriptor = Descriptor(false);
+            descriptor.Claims.Add("actort", actor);
+            string token = handler.CreateToken(descriptor);
+            var cache = new ReplayCache();
+            var actorParameters = ValidationUtils.CreateTokenValidationParameters();
+            actorParameters.ValidateTokenReplay = true;
+            actorParameters.TokenReplayCache = cache;
+            var parameters = ValidationUtils.CreateTokenValidationParameters();
+            parameters.ValidateSignatureLast = signatureLast;
+            parameters.ValidateActor = true;
+            parameters.ActorValidationParameters = actorParameters;
+            parameters.ValidTypes = new[] { "unexpected-type" };
+            if (useSignatureDelegate)
+                parameters.SignatureValidator = (value, _) => handler.ReadJsonWebToken(value);
+
+            // Act
+            var result = await handler.ValidateTokenAsync(token, parameters);
+
+            // Assert
+            Assert.False(result.IsValid);
+            Assert.IsType<SecurityTokenInvalidTypeException>(result.Exception);
+            Assert.True(cache.TryFind(actor));
+        }
+
         [Fact]
         public async Task OptionalSecondary_AbsentProof_StillEnforcesReplayDetection()
         {

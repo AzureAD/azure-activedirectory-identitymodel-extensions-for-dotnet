@@ -151,6 +151,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     if (secondaryError is not null)
                         throw LogHelper.LogExceptionMessage(secondaryError.GetException());
 
+                    var actorValidationResult = await ValidateActorAsync(
+                        validatedToken, validationParameters, cancellationToken).ConfigureAwait(false);
+                    if (actorValidationResult is not null)
+                        return actorValidationResult;
+
                     var expires = validatedToken.HasPayloadClaim(JwtRegisteredClaimNames.Exp) ? (DateTime?)validatedToken.ValidTo : null;
                     Validators.ValidateTokenReplay(expires, validatedToken.EncodedToken, validationParameters);
                 }
@@ -750,20 +755,13 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
             // Defer replay-cache updates until secondary validation succeeds, so key refresh can retry a rejected token.
             if (validationParameters.SecondarySignatureValidationParameters is null)
-                Validators.ValidateTokenReplay(expires, jsonWebToken.EncodedToken, validationParameters);
-            if (validationParameters.ValidateActor && !string.IsNullOrWhiteSpace(jsonWebToken.Actor))
             {
-                // Infinite recursion should not occur here, as the JsonWebToken passed into this method is (1) constructed from a string
-                // AND (2) the signature is successfully validated on it. (1) implies that even if there are nested actor tokens,
-                // they must end at some point since they cannot reference one another. (2) means that the token has a valid signature
-                // and (since issuer validation occurs first) came from a trusted authority.
-                // NOTE: More than one nested actor token should not be considered a valid token, but if we somehow encounter one,
-                // this code will still work properly.
-                TokenValidationResult tokenValidationResult =
-                    await ValidateTokenAsync(jsonWebToken.Actor, validationParameters.ActorValidationParameters ?? validationParameters, cancellationToken).ConfigureAwait(false);
+                Validators.ValidateTokenReplay(expires, jsonWebToken.EncodedToken, validationParameters);
 
-                if (!tokenValidationResult.IsValid)
-                    return tokenValidationResult;
+                var actorValidationResult = await ValidateActorAsync(
+                    jsonWebToken, validationParameters, cancellationToken).ConfigureAwait(false);
+                if (actorValidationResult is not null)
+                    return actorValidationResult;
             }
 
             string tokenType = Validators.ValidateTokenType(jsonWebToken.Typ, jsonWebToken, validationParameters);
@@ -772,6 +770,23 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 IsValid = true,
                 TokenType = tokenType
             };
+        }
+
+        private async ValueTask<TokenValidationResult> ValidateActorAsync(
+            JsonWebToken jsonWebToken,
+            TokenValidationParameters validationParameters,
+            CancellationToken cancellationToken)
+        {
+            if (validationParameters.ValidateActor && !string.IsNullOrWhiteSpace(jsonWebToken.Actor))
+            {
+                TokenValidationResult tokenValidationResult =
+                    await ValidateTokenAsync(jsonWebToken.Actor, validationParameters.ActorValidationParameters ?? validationParameters, cancellationToken).ConfigureAwait(false);
+
+                if (!tokenValidationResult.IsValid)
+                    return tokenValidationResult;
+            }
+
+            return null;
         }
     }
 }
