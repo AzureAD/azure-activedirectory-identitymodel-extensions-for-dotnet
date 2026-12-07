@@ -12,6 +12,7 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Logging;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Telemetry;
 using Microsoft.IdentityModel.TestUtils;
 using Microsoft.IdentityModel.TestUtils.Telemetry;
@@ -70,6 +71,8 @@ public class SignatureValidationTelemetryTests
             ? samlHandler.WriteToken(samlHandler.CreateToken(descriptor))
             : jwtHandler.CreateToken(descriptor);
         var secondaryParameters = new SecondarySignatureValidationParameters();
+        var configuration = new OpenIdConnectConfiguration { Issuer = Default.Issuer };
+        var configurationManager = new MockConfigurationManager<BaseConfiguration>(configuration) { UseLastKnownGoodConfiguration = false };
         if (scenario != "missing-keys")
         {
             var validationKey = scenario == "invalid-signature"
@@ -82,7 +85,7 @@ public class SignatureValidationTelemetryTests
             if (scenario == "wrong-kid")
                 validationKey.KeyId = "different-secondary";
 
-            secondaryParameters.SigningKeys.Add(validationKey);
+            configuration.SigningKeys.Add(validationKey);
         }
 
         if (scenario == "algorithm-rejected")
@@ -91,7 +94,9 @@ public class SignatureValidationTelemetryTests
         int delegateCalls = 0;
         if (scenario.StartsWith("delegate-", StringComparison.Ordinal))
         {
-            secondaryParameters.SigningKeys.Clear();
+            var unsupportedKey = new RsaSecurityKey(KeyingMaterial.RsaParameters_2048) { KeyId = secondaryKey.KeyId };
+            if (scenario == "delegate-unsupported")
+                configuration.SigningKeys.Add(unsupportedKey);
             secondaryParameters.SignatureValidator = (_, _, _, _) =>
             {
                 delegateCalls++;
@@ -102,7 +107,7 @@ public class SignatureValidationTelemetryTests
                 if (scenario == "delegate-invalid-signature")
                     throw new SecurityTokenInvalidSignatureException("secondary signature invalid");
 
-                return scenario == "delegate-null" ? null : scenario == "delegate-unsupported" ? primaryKey : secondaryKey;
+                return scenario == "delegate-null" ? null : scenario == "delegate-unsupported" ? unsupportedKey : secondaryKey;
             };
         }
         if (scenario == "delegate-algorithm-rejected")
@@ -126,6 +131,7 @@ public class SignatureValidationTelemetryTests
             {
                 var parameters = new ValidationParameters
                 {
+                    ConfigurationManager = configurationManager,
                     SecondarySignatureValidationParameters = ignored ? null : secondaryParameters,
                     AudienceValidator = SkipValidationValidators.SkipAudienceValidation,
                     SignatureKeyValidator = SkipValidationValidators.SkipIssuerSigningKeyValidation,
@@ -143,6 +149,7 @@ public class SignatureValidationTelemetryTests
             {
                 var parameters = new TokenValidationParameters
                 {
+                    ConfigurationManager = configurationManager,
                     IssuerSigningKey = primaryKey,
                     SecondarySignatureValidationParameters = ignored ? null : secondaryParameters,
                     ValidateIssuer = false,

@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Claims;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using Microsoft.IdentityModel.Abstractions;
@@ -191,13 +192,18 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 if (token.Length > MaximumTokenSizeInBytes)
                     throw LogExceptionMessage(new ArgumentException(FormatInvariant(TokenLogMessages.IDX10209, LogHelper.MarkAsNonPII(token.Length), LogHelper.MarkAsNonPII(MaximumTokenSizeInBytes))));
 
-                validationParameters = await SamlTokenUtilities.PopulateValidationParametersWithCurrentConfigurationAsync(validationParameters).ConfigureAwait(false);
+                BaseConfiguration configuration = null;
+                if (validationParameters.ConfigurationManager != null)
+                {
+                    configuration = await validationParameters.ConfigurationManager.GetBaseConfigurationAsync(CancellationToken.None).ConfigureAwait(false);
+                    validationParameters = SamlTokenUtilities.PopulateValidationParametersWithConfiguration(validationParameters, configuration);
+                }
 
                 var samlToken = ValidateSignature(token, validationParameters);
                 if (samlToken == null)
                     throw LogExceptionMessage(
                         new SecurityTokenValidationException(FormatInvariant(TokenLogMessages.IDX10254, LogHelper.MarkAsNonPII(_className), LogHelper.MarkAsNonPII("ValidateToken"), LogHelper.MarkAsNonPII(_className), LogHelper.MarkAsNonPII("ValidateSignature"), LogHelper.MarkAsNonPII(typeof(Saml2SecurityToken)))));
-                var claimsPrincipal = ValidateToken(samlToken, token, validationParameters, out var validatedToken);
+                var claimsPrincipal = ValidateToken(samlToken, token, validationParameters, configuration, out var validatedToken);
 
                 return new TokenValidationResult
                 {
@@ -236,7 +242,12 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             if (validationParameters == null)
                 throw LogArgumentNullException(nameof(validationParameters));
 
-            validationParameters = SamlTokenUtilities.PopulateValidationParametersWithCurrentConfigurationAsync(validationParameters).ConfigureAwait(false).GetAwaiter().GetResult();
+            BaseConfiguration configuration = null;
+            if (validationParameters.ConfigurationManager != null)
+            {
+                configuration = validationParameters.ConfigurationManager.GetBaseConfigurationAsync(CancellationToken.None).ConfigureAwait(false).GetAwaiter().GetResult();
+                validationParameters = SamlTokenUtilities.PopulateValidationParametersWithConfiguration(validationParameters, configuration);
+            }
 
             var samlToken = ReadSaml2Token(reader);
             if (samlToken == null)
@@ -245,7 +256,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
             ValidateSignature(samlToken, samlToken.Assertion.CanonicalString, validationParameters);
 
-            return ValidateToken(samlToken, samlToken.Assertion.CanonicalString, validationParameters, out validatedToken);
+            return ValidateToken(samlToken, samlToken.Assertion.CanonicalString, validationParameters, configuration, out validatedToken);
         }
 
         /// <summary>
@@ -272,7 +283,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             return new ClaimsPrincipal(tokenValidationResult.ClaimsIdentity);
         }
 
-        private ClaimsPrincipal ValidateToken(Saml2SecurityToken samlToken, string token, TokenValidationParameters validationParameters, out SecurityToken validatedToken)
+        private ClaimsPrincipal ValidateToken(Saml2SecurityToken samlToken, string token, TokenValidationParameters validationParameters, BaseConfiguration configuration, out SecurityToken validatedToken)
         {
             samlToken.SecondarySigningKey = null;
             if (validationParameters.SecondarySignatureValidationParameters is not null)
@@ -281,7 +292,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 var secondarySource = validationParameters.SignatureValidator != null ? ReadSaml2Token(token) : samlToken;
                 var secondaryError = Saml2SecondarySignature.Validate(secondarySource.Assertion, validationParameters.SecondarySignatureValidationParameters,
                     validationParameters.CryptoProviderFactory, MaximumTokenSizeInBytes, samlToken.Assertion.Id.Value,
-                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew, TelemetryClient, null, null);
+                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew, TelemetryClient, configuration, null);
                 if (secondaryError is not null)
                     throw LogExceptionMessage(secondaryError.GetException());
             }

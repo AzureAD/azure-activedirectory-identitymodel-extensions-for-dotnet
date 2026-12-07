@@ -8,6 +8,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using BenchmarkDotNet.Attributes;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.IdentityModel.Tokens.Experimental;
 
@@ -58,19 +60,27 @@ namespace Microsoft.IdentityModel.Benchmarks
             if (DualSignature)
             {
                 secondaryValidation = new SecondarySignatureValidationParameters { RequireSignature = true };
-                secondaryValidation.SigningKeys.Add(secondaryVerification);
                 secondaryValidation.ValidAlgorithms.Add(secondary.Algorithm);
             }
 
+            var configuration = new OpenIdConnectConfiguration { Issuer = _descriptor.Issuer };
+            configuration.SigningKeys.Add(primaryVerification);
+            configuration.SigningKeys.Add(secondaryVerification);
+            var configurationManager = new StaticConfigurationManager<BaseConfiguration>(configuration);
             _classic = new TokenValidationParameters
             {
+                ConfigurationManager = configurationManager,
                 ValidIssuer = _descriptor.Issuer,
                 ValidAudience = _descriptor.Audience,
                 IssuerSigningKey = primaryVerification,
                 ValidAlgorithms = new[] { primary.Algorithm },
                 SecondarySignatureValidationParameters = secondaryValidation
             };
-            _resultBased = new ValidationParameters { SecondarySignatureValidationParameters = secondaryValidation };
+            _resultBased = new ValidationParameters
+            {
+                ConfigurationManager = configurationManager,
+                SecondarySignatureValidationParameters = secondaryValidation
+            };
             _resultBased.ValidIssuers.Add(_descriptor.Issuer);
             _resultBased.ValidAudiences.Add(_descriptor.Audience);
             _resultBased.ValidAlgorithms.Add(primary.Algorithm);

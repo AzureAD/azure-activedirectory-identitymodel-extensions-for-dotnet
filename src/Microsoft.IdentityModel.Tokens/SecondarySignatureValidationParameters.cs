@@ -10,6 +10,8 @@ namespace Microsoft.IdentityModel.Tokens
     /// Configures validation of a secondary JWT or SAML2 signature.
     /// When these settings are configured, secondary signatures are always validated when their token-format-specific metadata is present.
     /// If the enclosing validation parameters leave these settings null, secondary signature metadata is ignored.
+    /// Secondary signing keys are resolved exclusively from the trusted configuration snapshot used for primary validation.
+    /// A present secondary signature is rejected when that configuration has no suitable signing key.
     /// </summary>
     public class SecondarySignatureValidationParameters
     {
@@ -21,7 +23,7 @@ namespace Microsoft.IdentityModel.Tokens
         }
 
         /// <summary>
-        /// Copies the configuration, including independent key and algorithm collections.
+        /// Copies the configuration, including an independent algorithm collection.
         /// </summary>
         /// <param name="other">The configuration to copy.</param>
         public SecondarySignatureValidationParameters(SecondarySignatureValidationParameters other)
@@ -34,9 +36,6 @@ namespace Microsoft.IdentityModel.Tokens
             AlgorithmValidator = other.AlgorithmValidator;
             SigningKeyValidator = other.SigningKeyValidator;
             SignatureValidator = other.SignatureValidator;
-            foreach (SecurityKey key in other.SigningKeys)
-                SigningKeys.Add(key);
-
             foreach (string algorithm in other.ValidAlgorithms)
                 ValidAlgorithms.Add(algorithm);
         }
@@ -75,23 +74,18 @@ namespace Microsoft.IdentityModel.Tokens
 #nullable enable
         /// <summary>
         /// Gets or sets an override for secondary key selection and cryptographic signature verification.
-        /// Null uses the default verification with <see cref="SigningKeys"/>.
+        /// Null uses the default verification with the trusted configuration's signing keys.
         /// </summary>
         /// <remarks>
         /// Invoked only for a present, structurally valid proof after primary-signature validation.
         /// Required-proof, metadata, algorithm and signing-key policy checks still apply;
         /// SAML2 assertion content-binding checks also run before invocation.
         /// A null returned key or a thrown exception rejects validation without falling back to default verification.
-        /// The returned key need not be in <see cref="SigningKeys"/>; the delegate owns its trust decision.
+        /// The returned key must be an instance from the current configuration's signing keys
+        /// with a key ID matching the secondary proof. The override cannot bypass configuration trust.
         /// </remarks>
         public SecondarySignatureValidator? SignatureValidator { get; set; }
 #nullable restore
-
-        /// <summary>
-        /// Gets the independently trusted secondary signing keys for default verification. Keys must have a matching key ID.
-        /// Not used for key selection when <see cref="SignatureValidator"/> is configured.
-        /// </summary>
-        public IList<SecurityKey> SigningKeys { get; } = new List<SecurityKey>();
 
         /// <summary>
         /// Gets the explicitly allowed secondary signature algorithms. An empty list does not restrict algorithms.

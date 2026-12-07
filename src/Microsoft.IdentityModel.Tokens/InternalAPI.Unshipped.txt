@@ -1,5 +1,7 @@
 const Microsoft.IdentityModel.Tokens.AppContextSwitches.UseCapitalizedXMLTypeAttrSwitch = "Switch.Microsoft.IdentityModel.UseCapitalizedXMLTypeAttr" -> string
 Microsoft.IdentityModel.Tokens.SecurityToken.SecondarySigningKey.set -> void
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10286 = "IDX10286: Secondary SignatureValidator did not return a matching signing key from the trusted configuration." -> string
+static Microsoft.IdentityModel.Tokens.Validators.IsSecondarySigningKeyTrusted(Microsoft.IdentityModel.Tokens.SecurityKey key, string keyId, Microsoft.IdentityModel.Tokens.BaseConfiguration configuration) -> bool
 const Microsoft.IdentityModel.Tokens.LogMessages.IDX10283 = "IDX10283: Secondary SignatureValidator threw an exception, see inner exception." -> string
 const Microsoft.IdentityModel.Tokens.LogMessages.IDX10284 = "IDX10284: Secondary SignatureValidator returned a null signing key." -> string
 const Microsoft.IdentityModel.Tokens.LogMessages.IDX10285 = "IDX10285: Secondary signature algorithm '{0}' is not supported by the returned key." -> string

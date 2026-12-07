@@ -109,7 +109,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             }
         }
 
-        // Configuration and callContext can be null when the calling pipeline does not expose them.
+        // Classic pipelines have no call context; a present proof requires trusted configuration.
         internal static ValidationError Validate(Saml2Assertion assertion, SecondarySignatureValidationParameters parameters,
             CryptoProviderFactory cryptoProviderFactory, int maximumSize, string consumedId,
             SecurityToken securityToken, TimeProvider timeProvider, TimeSpan clockSkew, ITelemetryClient telemetryClient,
@@ -150,7 +150,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                     return null;
                 }
 
-                if (parameters.SignatureValidator is null && parameters.SigningKeys.Count == 0)
+                if (configuration == null || configuration.SigningKeys.Count == 0)
                 {
                     CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
                         TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound, assertion.Issuer.Value, null, null);
@@ -226,6 +226,15 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                             ValidationError.GetCurrentStackFrame(), null);
                     }
 
+                    if (!Validators.IsSecondarySigningKeyTrusted(key, keyId, configuration))
+                    {
+                        CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
+                            TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound, assertion.Issuer.Value, algorithm, null);
+                        return new SignatureValidationError(
+                            new MessageDetail(TokenLogMessages.IDX10286), SignatureValidationFailure.SigningKeyNotFound,
+                            ValidationError.GetCurrentStackFrame(), null);
+                    }
+
                     CryptoProviderFactory factory = cryptoProviderFactory ?? key.CryptoProviderFactory;
                     if (!factory.IsSupportedAlgorithm(algorithm, key))
                     {
@@ -257,7 +266,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 byte[] descriptorBytes = Canonicalize(descriptor);
                 ValidationError policyError = null;
                 bool matchingKeyFound = false;
-                foreach (SecurityKey key in parameters.SigningKeys)
+                foreach (SecurityKey key in configuration.SigningKeys)
                 {
                     if (key == null || !string.Equals(key.KeyId, keyId, StringComparison.Ordinal))
                         continue;

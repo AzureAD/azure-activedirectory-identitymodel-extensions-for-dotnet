@@ -10,6 +10,20 @@ namespace Microsoft.IdentityModel.Tokens
 {
     public static partial class Validators
     {
+        internal static bool IsSecondarySigningKeyTrusted(SecurityKey key, string keyId, BaseConfiguration configuration)
+        {
+            if (!string.Equals(key.KeyId, keyId, StringComparison.Ordinal))
+                return false;
+
+            foreach (SecurityKey candidate in configuration.SigningKeys)
+            {
+                if (ReferenceEquals(candidate, key))
+                    return true;
+            }
+
+            return false;
+        }
+
         internal static ValidationError? ValidateSecondaryAlgorithm(
             string algorithm, SecurityKey key, SecurityToken token, SecondarySignatureValidationParameters validationParameters)
         {

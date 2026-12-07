@@ -30,6 +30,95 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
         private const string Algorithm = SecurityAlgorithms.RsaSha256Signature;
 
         [Theory]
+        [InlineData("classic")]
+        [InlineData("reader")]
+        [InlineData("result")]
+        [InlineData("preread")]
+        public async Task ConfigurationKeys_AreAuthoritativeAndNotSupplemented(string entryPoint)
+        {
+            // Arrange
+            using var fixture = new Fixture();
+            string token = fixture.Create();
+            var manager = new MockConfigurationManager<BaseConfiguration>(fixture.Configuration) { UseLastKnownGoodConfiguration = false };
+            var explicitKeys = new SecurityKey[] { fixture.PrimaryKey, fixture.SecondaryKey };
+
+            // Act / Assert
+            await fixture.AssertConfigurationValidation(token, true, entryPoint, manager);
+            Assert.Equal(1, manager.GetBaseConfigurationCallCount);
+            await fixture.AssertConfigurationValidation(token, false, entryPoint, null, explicitKeys);
+            var emptyManager = new MockConfigurationManager<BaseConfiguration>(
+                new WsFederationConfiguration { Issuer = Issuer })
+            { UseLastKnownGoodConfiguration = false };
+            await fixture.AssertConfigurationValidation(token, false, entryPoint, emptyManager, explicitKeys);
+            fixture.Configuration.SigningKeys.Remove(fixture.SecondaryKey);
+            await fixture.AssertConfigurationValidation(token, false, entryPoint, manager, explicitKeys);
+            fixture.Configuration.SigningKeys.Add(new SymmetricSecurityKey(new byte[32]) { KeyId = fixture.SecondaryKey.KeyId });
+            await fixture.AssertConfigurationValidation(token, false, entryPoint, manager, explicitKeys);
+        }
+
+        [Theory]
+        [InlineData("classic")]
+        [InlineData("reader")]
+        [InlineData("result")]
+        [InlineData("preread")]
+        public async Task SecondaryKeys_ReuseThePrimaryConfigurationSnapshot(string entryPoint)
+        {
+            // Arrange
+            using var fixture = new Fixture();
+            var replacement = new WsFederationConfiguration { Issuer = Issuer };
+            replacement.SigningKeys.Add(fixture.PrimaryKey);
+            var manager = new MockConfigurationManager<BaseConfiguration>(fixture.Configuration)
+            {
+                SubsequentConfiguration = replacement,
+                UseLastKnownGoodConfiguration = false
+            };
+
+            // Act / Assert
+            await fixture.AssertConfigurationValidation(fixture.Create(), true, entryPoint, manager);
+            Assert.Equal(1, manager.GetBaseConfigurationCallCount);
+            Assert.Single(replacement.SigningKeys);
+        }
+
+        [Theory]
+        [InlineData("classic")]
+        [InlineData("reader")]
+        [InlineData("result")]
+        [InlineData("preread")]
+        public async Task SecondaryKeys_FollowConfigurationReplacementAndRemoval(string entryPoint)
+        {
+            // Arrange
+            using var fixture = new Fixture();
+            string originalToken = fixture.Create();
+            using RSA replacementRsa = CreateRsa();
+            var replacementKey = new RsaSecurityKey(replacementRsa)
+            {
+                KeyId = "replacement-secondary",
+                CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false }
+            };
+            fixture.Descriptor.SecondarySigningCredentials = new SigningCredentials(replacementKey, Algorithm);
+            string replacementToken = fixture.Create();
+            var replacement = new WsFederationConfiguration { Issuer = Issuer };
+            replacement.SigningKeys.Add(fixture.PrimaryKey);
+            replacement.SigningKeys.Add(replacementKey);
+            var manager = new MockConfigurationManager<BaseConfiguration>(fixture.Configuration)
+            {
+                RefreshedConfiguration = replacement,
+                UseLastKnownGoodConfiguration = false
+            };
+            var validate = fixture.ConfigurationValidator(entryPoint, manager, fixture.SecondaryKey);
+
+            // Act / Assert
+            await validate(originalToken, true);
+            manager.RequestRefresh();
+            await validate(replacementToken, true);
+            await validate(originalToken, false);
+            Assert.Contains(fixture.SecondaryKey, fixture.Configuration.SigningKeys);
+            Assert.DoesNotContain(fixture.SecondaryKey, replacement.SigningKeys);
+            Assert.Equal(2, fixture.Configuration.SigningKeys.Count);
+            Assert.Equal(2, replacement.SigningKeys.Count);
+        }
+
+        [Theory]
         [InlineData(false, false)]
         [InlineData(false, true)]
         [InlineData(true, false)]
@@ -42,7 +131,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             string replayKey = fixture.Handler.ReadSaml2Token(token).Assertion.CanonicalString;
             var cache = new ReplayCache();
             var policy = fixture.Policy(proofPresent);
-            policy.SigningKeys.Clear();
+            fixture.Configuration.SigningKeys.Clear();
             var parameters = fixture.ResultParameters(policy);
             parameters.TokenReplayCache = cache;
             var handler = (IResultBasedValidation)fixture.Handler;
@@ -58,7 +147,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                 Assert.IsType<SignatureValidationError>(result.Error);
                 Assert.False(cache.TryFind(replayKey));
 
-                policy.SigningKeys.Add(fixture.SecondaryKey);
+                fixture.Configuration.SigningKeys.Add(fixture.SecondaryKey);
                 result = await Validate();
             }
 
@@ -108,7 +197,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             using var publicCertificate = secondaryKey.Certificate;
             secondaryKey.CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false };
             var policy = new SecondarySignatureValidationParameters();
-            policy.SigningKeys.Add(secondaryKey);
+            fixture.Configuration = configuration;
             policy.ValidAlgorithms.Add(SecurityAlgorithms.EcdsaSha256Signature);
 
             // Act / Assert
@@ -163,18 +252,22 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                     && ReferenceEquals(key, fixture.SecondaryKey);
             };
             if (scenario == "rollover")
-                policy.SigningKeys.Insert(0, new RsaSecurityKey(fixture.SecondaryRsa) { KeyId = fixture.SecondaryKey.KeyId });
+            {
+                fixture.Configuration.SigningKeys.Remove(fixture.SecondaryKey);
+                fixture.Configuration.SigningKeys.Add(new RsaSecurityKey(fixture.SecondaryRsa) { KeyId = fixture.SecondaryKey.KeyId });
+                fixture.Configuration.SigningKeys.Add(fixture.SecondaryKey);
+            }
             if (scenario.EndsWith("-throw", StringComparison.Ordinal))
-                policy.SigningKeys.Add(fixture.SecondaryKey);
+                fixture.Configuration.SigningKeys.Add(fixture.SecondaryKey);
             if (scenario == "unsupported-key")
             {
-                policy.SigningKeys.Clear();
-                policy.SigningKeys.Add(new SymmetricSecurityKey(new byte[32]) { KeyId = fixture.SecondaryKey.KeyId });
+                fixture.Configuration.SigningKeys.Clear();
+                fixture.Configuration.SigningKeys.Add(new SymmetricSecurityKey(new byte[32]) { KeyId = fixture.SecondaryKey.KeyId });
             }
             if (scenario.StartsWith("empty-algorithms", StringComparison.Ordinal) || scenario == "not-allowed")
                 policy.ValidAlgorithms.Clear();
             if (scenario == "empty-algorithms-no-key")
-                policy.SigningKeys.Clear();
+                fixture.Configuration.SigningKeys.Clear();
             if (scenario == "not-allowed")
                 policy.ValidAlgorithms.Add(SecurityAlgorithms.RsaSha256);
             string encoded = fixture.Create(scenario != "primary-only");
@@ -214,11 +307,15 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
         [InlineData("ignored")]
         [InlineData("key-reject")]
         [InlineData("early-failure")]
+        [InlineData("configuration-removed")]
+        [InlineData("configuration-replaced")]
         public async Task SecondarySigningKey_Revalidation_DoesNotRetainPreviousKey(string scenario)
         {
             // Arrange
             using var fixture = new Fixture();
             var policy = fixture.Policy();
+            if (scenario.StartsWith("configuration-", StringComparison.Ordinal))
+                policy.SignatureValidator = (_, _, _, _) => fixture.SecondaryKey;
             policy.SigningKeyValidator = (_, token) =>
             {
                 Assert.Null(token.SecondarySigningKey);
@@ -241,6 +338,9 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                     Assert.Null(validatedToken.SecondarySigningKey);
                     return false;
                 };
+            else if (scenario.StartsWith("configuration-", StringComparison.Ordinal))
+                parameters.ConfigurationManager = scenario == "configuration-removed" ? null
+                    : new MockConfigurationManager<BaseConfiguration>(new WsFederationConfiguration { Issuer = Issuer });
             else
             {
                 parameters.ValidAudiences.Clear();
@@ -260,6 +360,8 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
         [InlineData("algorithm-reject")]
         [InlineData("key-reject")]
         [InlineData("unsupported-key")]
+        [InlineData("untrusted-key")]
+        [InlineData("wrong-kid")]
         [InlineData("not-allowed")]
         [InlineData("malformed")]
         [InlineData("digest")]
@@ -271,12 +373,19 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             // Arrange
             using var fixture = new Fixture();
             var policy = fixture.Policy(scenario == "required");
-            policy.SigningKeys.Clear();
+            SecurityKey overrideKey = scenario == "unsupported-key"
+                ? new SymmetricSecurityKey(new byte[32]) { KeyId = fixture.SecondaryKey.KeyId }
+                : scenario == "untrusted-key" || scenario == "wrong-kid"
+                    ? new RsaSecurityKey(fixture.SecondaryRsa)
+                    { KeyId = scenario == "wrong-kid" ? "other-secondary" : fixture.SecondaryKey.KeyId }
+                    : fixture.SecondaryKey;
+            if (scenario == "unsupported-key" || scenario == "wrong-kid")
+                fixture.Configuration.SigningKeys.Add(overrideKey);
             var seen = new List<SecurityToken>();
             policy.SignatureValidator = (token, parameters, configuration, callContext) =>
             {
-                Assert.Same(policy, parameters);
-                Assert.Null(configuration);
+                Assert.Same(policy.SignatureValidator, parameters.SignatureValidator);
+                Assert.Same(fixture.Configuration, configuration);
                 Assert.Equal(seen.Count == 0, callContext is null);
                 Assert.Same(fixture.PrimaryKey, token.SigningKey);
                 Assert.Null(token.SecondarySigningKey);
@@ -284,9 +393,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                 if (scenario == "throw")
                     throw new InvalidOperationException("secondary signature callback");
 
-                return scenario == "null" ? null
-                    : scenario == "unsupported-key" ? new SymmetricSecurityKey(new byte[32])
-                    : fixture.SecondaryKey;
+                return scenario == "null" ? null : overrideKey;
             };
             int algorithmCalls = 0;
             int keyCalls = 0;
@@ -305,8 +412,6 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                 Assert.Null(token.SecondarySigningKey);
                 return scenario != "key-reject";
             };
-            if (scenario == "null" || scenario == "throw")
-                policy.SigningKeys.Add(fixture.SecondaryKey);
             if (scenario == "not-allowed")
             {
                 policy.ValidAlgorithms.Clear();
@@ -325,10 +430,12 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             }
             bool skipped = scenario == "absent" || scenario == "required" || scenario == "ignored"
                 || scenario == "not-allowed" || scenario == "malformed" || scenario == "digest";
-            bool compatible = !skipped && scenario != "null" && scenario != "throw" && scenario != "unsupported-key";
+            bool compatible = !skipped && scenario != "null" && scenario != "throw" && scenario != "unsupported-key"
+                && scenario != "untrusted-key" && scenario != "wrong-kid";
             bool expected = scenario == "accept" || scenario == "crypto-bypass" || scenario == "absent" || scenario == "ignored";
             Type exceptionType = scenario == "algorithm-reject" ? typeof(SecurityTokenInvalidAlgorithmException)
                 : scenario == "key-reject" ? typeof(SecurityTokenInvalidSigningKeyException)
+                : scenario == "untrusted-key" || scenario == "wrong-kid" ? typeof(SecurityTokenSignatureKeyNotFoundException)
                 : typeof(SecurityTokenInvalidSignatureException);
 
             // Act / Assert
@@ -360,18 +467,18 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             Saml2SecurityToken token = fixture.Handler.ReadSaml2Token(encoded);
             var configuration = new WsFederationConfiguration { Issuer = Issuer };
             configuration.SigningKeys.Add(fixture.PrimaryKey);
+            configuration.SigningKeys.Add(fixture.SecondaryKey);
             var manager = new StaticConfigurationManager<WsFederationConfiguration>(configuration);
             var context = new CallContext();
             var policy = fixture.Policy();
             var expectedPolicy = policy;
-            policy.SigningKeys.Clear();
             int calls = 0;
             policy.SignatureValidator = (actualToken, parameters, actualConfiguration, actualContext) =>
             {
                 calls++;
                 Assert.Same(token, actualToken);
                 Assert.Same(expectedPolicy, parameters);
-                Assert.Same(resultBased ? configuration : null, actualConfiguration);
+                Assert.Same(configuration, actualConfiguration);
                 Assert.Same(resultBased ? context : null, actualContext);
                 return fixture.SecondaryKey;
             };
@@ -410,12 +517,11 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             using var fixture = new Fixture();
             using var reader = XmlReader.Create(new StringReader(fixture.Create()));
             var policy = fixture.Policy();
-            policy.SigningKeys.Clear();
             SecurityToken seen = null;
             policy.SignatureValidator = (token, _, configuration, context) =>
             {
                 seen = token;
-                Assert.Null(configuration);
+                Assert.Same(fixture.Configuration, configuration);
                 Assert.Null(context);
                 return fixture.SecondaryKey;
             };
@@ -463,13 +569,11 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             if (optOut)
                 policy.ValidateCertificateLifetime = false;
             using var publicCertificate = CertificateHelper.LoadX509Certificate(Convert.ToBase64String(certificate.RawData));
-            policy.SigningKeys.Add(new X509SecurityKey(publicCertificate) { KeyId = "secondary-certificate" });
+            var secondaryKey = new X509SecurityKey(publicCertificate) { KeyId = "secondary-certificate" };
+            fixture.Configuration.SigningKeys.Clear();
+            fixture.Configuration.SigningKeys.Add(secondaryKey);
             if (signatureOverride)
-            {
-                SecurityKey key = policy.SigningKeys[0];
-                policy.SigningKeys.Clear();
-                policy.SignatureValidator = (_, _, _, _) => key;
-            }
+                policy.SignatureValidator = (_, _, _, _) => secondaryKey;
             policy.ValidAlgorithms.Add(Algorithm);
             int calls = 0;
             if (custom)
@@ -682,7 +786,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
         [InlineData("wrong-key")]
         [InlineData("wrong-id")]
         [InlineData("jose-not-uri")]
-        public async Task ConfiguredProof_AlwaysRequiresExplicitTrust(string scenario)
+        public async Task ConfiguredProof_AlwaysRequiresConfigurationTrust(string scenario)
         {
             // Arrange
             using var fixture = new Fixture();
@@ -691,14 +795,14 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             using RSA wrongRsa = CreateRsa();
             switch (scenario)
             {
-                case "empty-keys": policy.SigningKeys.Clear(); break;
+                case "empty-keys": fixture.Configuration.SigningKeys.Clear(); break;
                 case "wrong-key":
-                    policy.SigningKeys.Clear();
-                    policy.SigningKeys.Add(new RsaSecurityKey(wrongRsa) { KeyId = fixture.SecondaryKey.KeyId });
+                    fixture.Configuration.SigningKeys.Clear();
+                    fixture.Configuration.SigningKeys.Add(new RsaSecurityKey(wrongRsa) { KeyId = fixture.SecondaryKey.KeyId });
                     break;
                 case "wrong-id":
-                    policy.SigningKeys.Clear();
-                    policy.SigningKeys.Add(new RsaSecurityKey(fixture.SecondaryRsa) { KeyId = "other" });
+                    fixture.Configuration.SigningKeys.Clear();
+                    fixture.Configuration.SigningKeys.Add(new RsaSecurityKey(fixture.SecondaryRsa) { KeyId = "other" });
                     break;
                 case "jose-not-uri":
                     policy.ValidAlgorithms.Clear();
@@ -832,7 +936,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             string token = fixture.Create(present);
             var policy = fixture.Policy(true);
             if (present)
-                policy.SigningKeys.Clear();
+                fixture.Configuration.SigningKeys.Clear();
 
             var classic = fixture.Parameters(policy);
             classic.SignatureValidator = (value, _) => fixture.Handler.ReadSaml2Token(value);
@@ -888,6 +992,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             Assert.Throws<SecurityTokenInvalidSignatureException>(() =>
                 fixture.Handler.ValidateToken(absentReader, fixture.Parameters(fixture.Policy(true)), out _));
             using var presentReader = XmlReader.Create(new StringReader(present));
+            fixture.Configuration.SigningKeys.Clear();
             Assert.Throws<SecurityTokenInvalidSignatureException>(() =>
                 fixture.Handler.ValidateToken(presentReader, fixture.Parameters(new SecondarySignatureValidationParameters()), out _));
         }
@@ -1078,11 +1183,15 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             internal RsaSecurityKey SecondaryKey { get; }
             internal Saml2SecurityTokenHandler Handler { get; } = new Saml2SecurityTokenHandler();
             internal SecurityTokenDescriptor Descriptor { get; }
+            internal BaseConfiguration Configuration { get; set; }
 
             internal Fixture()
             {
                 PrimaryKey = new RsaSecurityKey(_primaryRsa) { KeyId = "primary", CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false } };
                 SecondaryKey = new RsaSecurityKey(SecondaryRsa) { KeyId = "secondary", CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false } };
+                Configuration = new WsFederationConfiguration { Issuer = Issuer };
+                Configuration.SigningKeys.Add(PrimaryKey);
+                Configuration.SigningKeys.Add(SecondaryKey);
                 Descriptor = new SecurityTokenDescriptor
                 {
                     Issuer = Issuer,
@@ -1118,7 +1227,6 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             internal SecondarySignatureValidationParameters Policy(bool required = false)
             {
                 var policy = new SecondarySignatureValidationParameters { RequireSignature = required };
-                policy.SigningKeys.Add(SecondaryKey);
                 policy.ValidAlgorithms.Add(Algorithm);
                 return policy;
             }
@@ -1128,6 +1236,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                 ValidAudience = Audience,
                 ValidIssuer = Issuer,
                 IssuerSigningKey = PrimaryKey,
+                ConfigurationManager = new MockConfigurationManager<BaseConfiguration>(Configuration) { UseLastKnownGoodConfiguration = false },
                 SecondarySignatureValidationParameters = policy
             };
 
@@ -1136,6 +1245,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                 var parameters = ValidationUtils.CreateValidationParameters(
                     audiences: [Audience], issuers: [Issuer], signingKeys: [PrimaryKey]);
                 parameters.SecondarySignatureValidationParameters = policy;
+                parameters.ConfigurationManager = new MockConfigurationManager<BaseConfiguration>(Configuration) { UseLastKnownGoodConfiguration = false };
                 return parameters;
             }
 
@@ -1175,6 +1285,61 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                         Assert.Equal(innerMessage, preread.Error.InnerException?.Message);
                     }
                 }
+            }
+
+            internal Task AssertConfigurationValidation(
+                string token, bool expected, string entryPoint, BaseConfigurationManager manager, params SecurityKey[] explicitKeys) =>
+                ConfigurationValidator(entryPoint, manager, explicitKeys)(token, expected);
+
+            internal Func<string, bool, Task> ConfigurationValidator(
+                string entryPoint, BaseConfigurationManager manager, params SecurityKey[] explicitKeys)
+            {
+                var experimental = ResultParameters(Policy(true));
+                experimental.ConfigurationManager = manager;
+                experimental.IssuerValidatorAsync = SkipValidationValidators.SkipIssuerValidation;
+                experimental.SigningKeys.Clear();
+                foreach (SecurityKey key in explicitKeys)
+                    experimental.SigningKeys.Add(key);
+
+                var classic = Parameters(Policy(true));
+                classic.ConfigurationManager = manager;
+                classic.IssuerSigningKey = null;
+                classic.IssuerSigningKeys = explicitKeys;
+                return async (token, expected) =>
+                {
+                    if (entryPoint == "result" || entryPoint == "preread")
+                    {
+                        var handler = (IResultBasedValidation)Handler;
+                        var result = entryPoint == "preread"
+                            ? await handler.ValidateTokenAsync(Handler.ReadToken(token), experimental, new CallContext())
+                            : await handler.ValidateTokenAsync(token, experimental, new CallContext());
+                        Assert.True(result.Succeeded == expected, result.Succeeded ? null : result.Error.Message);
+                        if (!expected)
+                            Assert.IsType<SignatureValidationError>(result.Error);
+
+                        Assert.Equal(explicitKeys, experimental.SigningKeys);
+                    }
+                    else
+                    {
+                        if (entryPoint == "reader")
+                        {
+                            using var reader = XmlReader.Create(new StringReader(token));
+                            if (expected)
+                                Assert.NotNull(Handler.ValidateToken(reader, classic, out _));
+                            else
+                                Assert.Throws<SecurityTokenInvalidSignatureException>(() => Handler.ValidateToken(reader, classic, out _));
+                        }
+                        else
+                        {
+                            var result = await Handler.ValidateTokenAsync(token, classic);
+                            Assert.True(result.IsValid == expected, result.Exception?.ToString());
+                            if (!expected)
+                                Assert.IsType<SecurityTokenInvalidSignatureException>(result.Exception);
+                        }
+
+                        Assert.Same(explicitKeys, classic.IssuerSigningKeys);
+                    }
+                };
             }
 
             internal void RecomputeDigest(XmlDocument document)
