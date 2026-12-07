@@ -1,8 +1,11 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
+using System;
 using System.Collections.Generic;
 using System.IdentityModel.Tokens.Jwt;
+using System.Linq;
+using System.Security.Claims;
 #if !NET462 && !NET472 && !NETSTANDARD2_0
 using System.Security.Cryptography;
 #endif
@@ -13,6 +16,7 @@ using Microsoft.IdentityModel.Telemetry;
 using Microsoft.IdentityModel.TestUtils;
 using Microsoft.IdentityModel.TestUtils.Telemetry;
 using Microsoft.IdentityModel.Tokens.Experimental;
+using Microsoft.IdentityModel.Tokens.Saml2;
 using Xunit;
 
 namespace Microsoft.IdentityModel.Tokens.Telemetry.Tests;
@@ -29,6 +33,166 @@ public class SignatureValidationTelemetryTests
     {
         CryptoTelemetry.EnableSignatureValidationTelemetry(true, new[] { ExpectedIssuer });
     }
+
+#if NET
+    [Theory]
+    [MemberData(nameof(SecondarySignatureTelemetryCases))]
+    public async Task ValidateToken_SecondarySignature_UsesExistingCounterWithSignatureType(
+        bool saml, bool resultBased, string scenario)
+    {
+        // Arrange
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        using var wrongEcdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        var secondaryKey = new ECDsaSecurityKey(ecdsa)
+        {
+            KeyId = "secondary",
+            CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false }
+        };
+        var primaryKey = KeyingMaterial.JsonWebKeyRsa256SigningCredentials.Key;
+        var descriptor = new SecurityTokenDescriptor
+        {
+            Issuer = Default.Issuer,
+            Audience = Default.Audience,
+            Subject = new CaseSensitiveClaimsIdentity(new[]
+            {
+                new Claim(ClaimTypes.NameIdentifier, "subject"),
+                new Claim("test", "value")
+            }),
+            Expires = DateTime.UtcNow.AddMinutes(5),
+            SigningCredentials = new SigningCredentials(primaryKey,
+                saml ? SecurityAlgorithms.RsaSha256Signature : SecurityAlgorithms.RsaSha256),
+            SecondarySigningCredentials = scenario == "absent" ? null : new SigningCredentials(secondaryKey,
+                saml ? SecurityAlgorithms.EcdsaSha384Signature : SecurityAlgorithms.EcdsaSha384)
+        };
+        var jwtHandler = new JsonWebTokenHandler();
+        var samlHandler = new Saml2SecurityTokenHandler();
+        string token = saml
+            ? samlHandler.WriteToken(samlHandler.CreateToken(descriptor))
+            : jwtHandler.CreateToken(descriptor);
+        var secondaryParameters = new SecondarySignatureValidationParameters();
+        if (scenario != "missing-keys")
+        {
+            var validationKey = scenario == "invalid-signature"
+                ? new ECDsaSecurityKey(wrongEcdsa)
+                {
+                    KeyId = secondaryKey.KeyId,
+                    CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false }
+                }
+                : secondaryKey;
+            if (scenario == "wrong-kid")
+                validationKey.KeyId = "different-secondary";
+
+            secondaryParameters.SigningKeys.Add(validationKey);
+        }
+
+        if (scenario == "algorithm-rejected")
+            secondaryParameters.ValidAlgorithms.Add(SecurityAlgorithms.RsaSha256);
+
+        bool enabled = scenario != "telemetry-disabled";
+        CryptoTelemetry.EnableSignatureValidationTelemetry(enabled, new[] { ExpectedIssuer });
+        using var listener = new TestMeterListener();
+        bool succeeded;
+
+        // Act
+        try
+        {
+            if (resultBased)
+            {
+                var parameters = new ValidationParameters
+                {
+                    SecondarySignatureValidationParameters = scenario == "validation-disabled" ? null : secondaryParameters,
+                    AudienceValidator = SkipValidationValidators.SkipAudienceValidation,
+                    SignatureKeyValidator = SkipValidationValidators.SkipIssuerSigningKeyValidation,
+                    IssuerValidatorAsync = SkipValidationValidators.SkipIssuerValidation,
+                    LifetimeValidator = SkipValidationValidators.SkipLifetimeValidation,
+                    TokenReplayValidator = SkipValidationValidators.SkipTokenReplayValidation,
+                    TokenTypeValidator = SkipValidationValidators.SkipTokenTypeValidation
+                };
+                parameters.SigningKeys.Add(primaryKey);
+                IResultBasedValidation handler = saml ? samlHandler : jwtHandler;
+                var result = await handler.ValidateTokenAsync(token, parameters, new CallContext());
+                succeeded = result.Succeeded;
+            }
+            else
+            {
+                var parameters = new TokenValidationParameters
+                {
+                    IssuerSigningKey = primaryKey,
+                    SecondarySignatureValidationParameters = scenario == "validation-disabled" ? null : secondaryParameters,
+                    ValidateIssuer = false,
+                    ValidateAudience = false,
+                    ValidateLifetime = false
+                };
+                var result = await (saml
+                    ? samlHandler.ValidateTokenAsync(token, parameters)
+                    : jwtHandler.ValidateTokenAsync(token, parameters));
+                succeeded = result.IsValid;
+            }
+        }
+        finally
+        {
+            CryptoTelemetry.EnableSignatureValidationTelemetry(true, new[] { ExpectedIssuer });
+        }
+
+        // Assert
+        Assert.Equal(scenario == "success" || scenario == "absent"
+            || scenario == "validation-disabled" || scenario == "telemetry-disabled", succeeded);
+        var measurements = listener.GetMeasurements(TelemetryDataRecorder.SignatureValidationCounterName);
+        if (!enabled)
+        {
+            Assert.Empty(measurements);
+            return;
+        }
+
+        var primary = Assert.Single(measurements, m => m.Tags.Any(t =>
+            t.Key == TelemetryConstants.SignatureTypeTag && Equals(t.Value, TelemetryConstants.PrimarySignature)));
+        Assert.Contains(primary.Tags, t => t.Key == TelemetryConstants.AlgorithmTag && Equals(t.Value, TelemetryConstants.AlgorithmFamilies.RSA));
+        Assert.Contains(primary.Tags, t => t.Key == TelemetryConstants.KeyAlgorithmTag && Equals(t.Value, "RSA-2048"));
+        Assert.Contains(primary.Tags, t => t.Key == TelemetryConstants.ErrorTag && Equals(t.Value, TelemetryConstants.SignatureValidationErrors.None));
+
+        if (scenario == "absent" || scenario == "validation-disabled")
+        {
+            Assert.Single(measurements);
+            return;
+        }
+
+        Assert.Equal(2, measurements.Count);
+        var secondary = Assert.Single(measurements, m => m.Tags.Any(t =>
+            t.Key == TelemetryConstants.SignatureTypeTag && Equals(t.Value, TelemetryConstants.SecondarySignature)));
+        var tags = secondary.Tags.ToDictionary(t => t.Key, t => t.Value);
+        Assert.Equal(6, tags.Count);
+        Assert.Equal(1, secondary.Value);
+        Assert.Equal(IdentityModelTelemetryUtil.ClientVer, tags[TelemetryConstants.IdentityModelVersionTag]);
+        Assert.Equal(ExpectedIssuer, tags[TelemetryConstants.IssuerTag]);
+        Assert.Equal(scenario == "missing-keys" ? TelemetryConstants.AlgorithmFamilies.None : TelemetryConstants.AlgorithmFamilies.ECDSA,
+            tags[TelemetryConstants.AlgorithmTag]);
+        Assert.Equal(scenario == "missing-keys" || scenario == "wrong-kid" || scenario == "algorithm-rejected" ? "NO-KEY" : "ECDSA-P384",
+            tags[TelemetryConstants.KeyAlgorithmTag]);
+        string expectedError = scenario switch
+        {
+            "success" => TelemetryConstants.SignatureValidationErrors.None,
+            "invalid-signature" => TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed,
+            "algorithm-rejected" => TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported,
+            _ => TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound
+        };
+        Assert.Equal(expectedError, tags[TelemetryConstants.ErrorTag]);
+    }
+
+    public static TheoryData<bool, bool, string> SecondarySignatureTelemetryCases()
+    {
+        var cases = new TheoryData<bool, bool, string>();
+        foreach (bool saml in new[] { false, true })
+            foreach (bool resultBased in new[] { false, true })
+                foreach (string scenario in new[]
+                {
+                    "success", "invalid-signature", "algorithm-rejected", "missing-keys",
+                    "wrong-kid", "absent", "validation-disabled", "telemetry-disabled"
+                })
+                    cases.Add(saml, resultBased, scenario);
+
+        return cases;
+    }
+#endif
 
     [Fact]
     public async Task ValidateToken_SignatureValidationSuccess_RecordsTelemetry()

@@ -31,6 +31,13 @@ public static class CryptoTelemetry
         TrackedIssuers = trackedIssuers ?? Array.Empty<string>();
     }
 
+    internal static void RecordSecondarySignatureValidation(
+        ITelemetryClient telemetryClient, string errorType, string? issuer, string? algorithm, SecurityKey? key)
+    {
+        if (RecordSignatureValidationTelemetry)
+            telemetryClient.IncrementSignatureValidationCounter(errorType, issuer, algorithm, key, true);
+    }
+
     /// <summary>
     /// Gets or sets the allowlist of issuer hosts to track in telemetry.
     /// </summary>

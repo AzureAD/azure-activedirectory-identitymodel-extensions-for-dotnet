@@ -52,6 +52,10 @@ namespace Microsoft.IdentityModel.Telemetry
         /// </summary>
         public const string KeyAlgorithmTag = "KeyAlgorithm";
 
+        public const string SignatureTypeTag = "SignatureType";
+        public const string PrimarySignature = "Primary";
+        public const string SecondarySignature = "Secondary";
+
         /// <summary>
         /// Telemetry tag indicating the error that occurred on failure.
         /// </summary>

@@ -280,7 +280,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 var secondarySource = validationParameters.SignatureValidator != null ? ReadSaml2Token(token) : samlToken;
                 var secondaryError = Saml2SecondarySignature.Validate(secondarySource.Assertion, validationParameters.SecondarySignatureValidationParameters,
                     validationParameters.CryptoProviderFactory, MaximumTokenSizeInBytes, samlToken.Assertion.Id.Value,
-                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew);
+                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew, TelemetryClient);
                 if (secondaryError is not null)
                     throw LogExceptionMessage(secondaryError.GetException());
             }

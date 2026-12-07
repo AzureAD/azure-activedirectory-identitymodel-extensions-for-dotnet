@@ -135,3 +135,9 @@ const Microsoft.IdentityModel.Tokens.LogMessages.IDX10725 = "IDX10725: Unable to
 *REMOVED*Microsoft.IdentityModel.Tokens.TokenValidationParameters.IssuerValidatorAsync.get -> Microsoft.IdentityModel.Tokens.IssuerValidatorAsync
 *REMOVED*Microsoft.IdentityModel.Tokens.TokenValidationParameters.IssuerValidatorAsync.set -> void
 *REMOVED*virtual Microsoft.IdentityModel.Tokens.IssuerValidatorAsync.Invoke(string issuer, Microsoft.IdentityModel.Tokens.SecurityToken securityToken, Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters) -> System.Threading.Tasks.ValueTask<string>
+const Microsoft.IdentityModel.Telemetry.TelemetryConstants.SignatureTypeTag = "SignatureType" -> string
+const Microsoft.IdentityModel.Telemetry.TelemetryConstants.PrimarySignature = "Primary" -> string
+const Microsoft.IdentityModel.Telemetry.TelemetryConstants.SecondarySignature = "Secondary" -> string
+Microsoft.IdentityModel.Telemetry.ITelemetryClient.IncrementSignatureValidationCounter(string errorType, string issuer, string algorithm, Microsoft.IdentityModel.Tokens.SecurityKey key, bool isSecondary) -> void
+Microsoft.IdentityModel.Telemetry.TelemetryClient.IncrementSignatureValidationCounter(string errorType, string issuer, string algorithm, Microsoft.IdentityModel.Tokens.SecurityKey key, bool isSecondary) -> void
+static Microsoft.IdentityModel.Telemetry.CryptoTelemetry.RecordSecondarySignatureValidation(Microsoft.IdentityModel.Telemetry.ITelemetryClient telemetryClient, string errorType, string? issuer, string? algorithm, Microsoft.IdentityModel.Tokens.SecurityKey? key) -> void

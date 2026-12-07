@@ -7,11 +7,13 @@ using System.IO;
 using System.Linq;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols.WsFederation;
 using Microsoft.IdentityModel.TestUtils;
 using Microsoft.IdentityModel.Tokens.Experimental;
 using Microsoft.IdentityModel.Xml;
@@ -66,6 +68,53 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             Assert.False(result.Succeeded);
             Assert.IsType<SecurityTokenReplayDetectedException>(result.Error.GetException());
         }
+
+#if NET472 || NET
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public async Task SecondaryEcdsaCertificate_AllPipelines_UsesFederationMetadataAndCertificatePolicy(
+            bool certificateSigning, bool expired)
+        {
+            // Arrange
+            using var fixture = new Fixture();
+            var certificate = KeyingMaterial.DefaultCert_256ECDSA;
+            using var ecdsa = certificate.GetECDsaPrivateKey();
+            SecurityKey signingKey = certificateSigning
+                ? new X509SecurityKey(certificate)
+                : new ECDsaSecurityKey(ecdsa) { KeyId = certificate.Thumbprint };
+            signingKey.CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false };
+            fixture.Descriptor.SecondarySigningCredentials = new SigningCredentials(signingKey, SecurityAlgorithms.EcdsaSha256Signature);
+            DateTime now = expired ? certificate.NotAfter.ToUniversalTime().AddMinutes(10)
+                : certificate.NotBefore.ToUniversalTime().AddHours(1);
+            fixture.Descriptor.NotBefore = now.AddMinutes(-1);
+            fixture.Descriptor.Expires = now.AddHours(1);
+            var metadata = new WsFederationConfiguration { Issuer = Issuer, TokenEndpoint = Issuer + "/token" };
+            metadata.KeyInfos.Add(new KeyInfo(certificate));
+            var serializer = new WsFederationMetadataSerializer();
+            var buffer = new StringBuilder();
+            using (var writer = XmlWriter.Create(buffer))
+            {
+                serializer.WriteMetadata(writer, metadata);
+                writer.Flush();
+            }
+
+            using var reader = XmlReader.Create(new StringReader(buffer.ToString()), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+            var configuration = serializer.ReadMetadata(reader);
+            var secondaryKey = Assert.IsType<X509SecurityKey>(Assert.Single(configuration.SigningKeys));
+            using var publicCertificate = secondaryKey.Certificate;
+            secondaryKey.CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false };
+            var policy = new SecondarySignatureValidationParameters();
+            policy.SigningKeys.Add(secondaryKey);
+            policy.ValidAlgorithms.Add(SecurityAlgorithms.EcdsaSha256Signature);
+
+            // Act / Assert
+            await fixture.AssertValidation(fixture.Create(), !expired, policy, timeProvider: new MockTimeProvider(now),
+                exceptionType: typeof(SecurityTokenInvalidSigningKeyException));
+        }
+#endif
 
         [Theory]
         [InlineData("accept")]
