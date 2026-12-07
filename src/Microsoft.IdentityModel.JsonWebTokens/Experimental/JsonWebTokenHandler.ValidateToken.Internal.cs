@@ -311,7 +311,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 jsonWebToken,
                 validationParameters.SecondarySignatureValidationParameters,
                 validationParameters.CryptoProviderFactory,
-                validationParameters.TimeProvider, validationParameters.ClockSkew);
+                validationParameters.TimeProvider, validationParameters.ClockSkew, configuration, callContext);
             if (secondaryError is not null)
                 return secondaryError;
 

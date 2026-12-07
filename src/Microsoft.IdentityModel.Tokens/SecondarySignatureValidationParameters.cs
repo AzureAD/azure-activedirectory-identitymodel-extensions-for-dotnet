@@ -3,8 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using Microsoft.IdentityModel.Logging;
-using Microsoft.IdentityModel.Tokens.Experimental;
 
 namespace Microsoft.IdentityModel.Tokens
 {
@@ -35,6 +33,7 @@ namespace Microsoft.IdentityModel.Tokens
             ValidateCertificateLifetime = other.ValidateCertificateLifetime;
             AlgorithmValidator = other.AlgorithmValidator;
             SigningKeyValidator = other.SigningKeyValidator;
+            SignatureValidator = other.SignatureValidator;
             foreach (SecurityKey key in other.SigningKeys)
                 SigningKeys.Add(key);
 
@@ -73,8 +72,24 @@ namespace Microsoft.IdentityModel.Tokens
         /// </summary>
         public Func<SecurityKey, SecurityToken, bool> SigningKeyValidator { get; set; }
 
+#nullable enable
         /// <summary>
-        /// Gets the independently trusted secondary signing keys. Keys must have a matching key ID.
+        /// Gets or sets an override for secondary key selection and cryptographic signature verification.
+        /// Null uses the default verification with <see cref="SigningKeys"/>.
+        /// </summary>
+        /// <remarks>
+        /// Invoked only for a present, structurally valid proof after primary-signature validation.
+        /// Required-proof, metadata, algorithm and signing-key policy checks still apply;
+        /// SAML2 assertion content-binding checks also run before invocation.
+        /// A null returned key or a thrown exception rejects validation without falling back to default verification.
+        /// The returned key need not be in <see cref="SigningKeys"/>; the delegate owns its trust decision.
+        /// </remarks>
+        public SecondarySignatureValidator? SignatureValidator { get; set; }
+#nullable restore
+
+        /// <summary>
+        /// Gets the independently trusted secondary signing keys for default verification. Keys must have a matching key ID.
+        /// Not used for key selection when <see cref="SignatureValidator"/> is configured.
         /// </summary>
         public IList<SecurityKey> SigningKeys { get; } = new List<SecurityKey>();
 
@@ -82,59 +97,5 @@ namespace Microsoft.IdentityModel.Tokens
         /// Gets the explicitly allowed secondary signature algorithms. An empty list does not restrict algorithms.
         /// </summary>
         public IList<string> ValidAlgorithms { get; } = new List<string>();
-
-        internal ValidationError ValidateAlgorithm(string algorithm, SecurityKey key, SecurityToken token)
-        {
-            if (AlgorithmValidator is null)
-                return null;
-
-            try
-            {
-                if (AlgorithmValidator(algorithm, key, token))
-                    return null;
-
-                return new AlgorithmValidationError(
-                    new MessageDetail(LogMessages.IDX10279, LogHelper.MarkAsNonPII(algorithm), LogHelper.MarkAsNonPII(key.KeyId)),
-                    AlgorithmValidationFailure.ValidationFailed, ValidationError.GetCurrentStackFrame(), algorithm, null);
-            }
-#pragma warning disable CA1031 // Convert exceptions from application callbacks to explicit validation failures.
-            catch (Exception exception)
-#pragma warning restore CA1031
-            {
-                return new AlgorithmValidationError(
-                    new MessageDetail(LogMessages.IDX10280), AlgorithmValidationFailure.ValidatorThrew,
-                    ValidationError.GetCurrentStackFrame(), algorithm, exception);
-            }
-        }
-
-        internal ValidationError ValidateSigningKey(SecurityKey key, SecurityToken token, TimeProvider timeProvider, TimeSpan clockSkew)
-        {
-            if (SigningKeyValidator is not null)
-            {
-                try
-                {
-                    if (SigningKeyValidator(key, token))
-                        return null;
-
-                    return new SignatureKeyValidationError(
-                        new MessageDetail(LogMessages.IDX10281, LogHelper.MarkAsNonPII(key.KeyId)),
-                        SignatureKeyValidationFailure.ValidationFailed, ValidationError.GetCurrentStackFrame(), key);
-                }
-#pragma warning disable CA1031 // Convert exceptions from application callbacks to explicit validation failures.
-                catch (Exception exception)
-#pragma warning restore CA1031
-                {
-                    return new SignatureKeyValidationError(
-                        new MessageDetail(LogMessages.IDX10282), SignatureKeyValidationFailure.ValidatorThrew,
-                        ValidationError.GetCurrentStackFrame(), key, exception);
-                }
-            }
-
-            if (!ValidateCertificateLifetime || key is not X509SecurityKey)
-                return null;
-
-            var result = Validators.ValidateSignatureKey(key, timeProvider.GetUtcNow().UtcDateTime, clockSkew);
-            return result.Succeeded ? null : result.Error;
-        }
     }
 }

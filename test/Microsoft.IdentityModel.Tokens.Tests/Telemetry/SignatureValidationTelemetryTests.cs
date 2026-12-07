@@ -61,7 +61,7 @@ public class SignatureValidationTelemetryTests
             Expires = DateTime.UtcNow.AddMinutes(5),
             SigningCredentials = new SigningCredentials(primaryKey,
                 saml ? SecurityAlgorithms.RsaSha256Signature : SecurityAlgorithms.RsaSha256),
-            SecondarySigningCredentials = scenario == "absent" ? null : new SigningCredentials(secondaryKey,
+            SecondarySigningCredentials = scenario == "absent" || scenario == "delegate-absent" ? null : new SigningCredentials(secondaryKey,
                 saml ? SecurityAlgorithms.EcdsaSha384Signature : SecurityAlgorithms.EcdsaSha384)
         };
         var jwtHandler = new JsonWebTokenHandler();
@@ -88,7 +88,33 @@ public class SignatureValidationTelemetryTests
         if (scenario == "algorithm-rejected")
             secondaryParameters.ValidAlgorithms.Add(SecurityAlgorithms.RsaSha256);
 
-        bool enabled = scenario != "telemetry-disabled";
+        int delegateCalls = 0;
+        if (scenario.StartsWith("delegate-", StringComparison.Ordinal))
+        {
+            secondaryParameters.SigningKeys.Clear();
+            secondaryParameters.SignatureValidator = (_, _, _, _) =>
+            {
+                delegateCalls++;
+                if (scenario == "delegate-throw")
+                    throw new InvalidOperationException("secondary signature callback");
+                if (scenario == "delegate-key-not-found")
+                    throw new SecurityTokenSignatureKeyNotFoundException("secondary key not found");
+                if (scenario == "delegate-invalid-signature")
+                    throw new SecurityTokenInvalidSignatureException("secondary signature invalid");
+
+                return scenario == "delegate-null" ? null : scenario == "delegate-unsupported" ? primaryKey : secondaryKey;
+            };
+        }
+        if (scenario == "delegate-algorithm-rejected")
+            secondaryParameters.AlgorithmValidator = (_, _, _) => false;
+        if (scenario == "key-rejected" || scenario == "delegate-key-rejected")
+            secondaryParameters.SigningKeyValidator = (_, _) => false;
+        if (scenario == "delegate-key-throw")
+            secondaryParameters.SigningKeyValidator = (_, _) => throw new InvalidOperationException("secondary key callback");
+
+        bool ignored = scenario == "validation-disabled" || scenario == "delegate-ignored";
+        bool absent = scenario == "absent" || scenario == "delegate-absent";
+        bool enabled = scenario != "telemetry-disabled" && scenario != "delegate-disabled";
         CryptoTelemetry.EnableSignatureValidationTelemetry(enabled, new[] { ExpectedIssuer });
         using var listener = new TestMeterListener();
         bool succeeded;
@@ -100,7 +126,7 @@ public class SignatureValidationTelemetryTests
             {
                 var parameters = new ValidationParameters
                 {
-                    SecondarySignatureValidationParameters = scenario == "validation-disabled" ? null : secondaryParameters,
+                    SecondarySignatureValidationParameters = ignored ? null : secondaryParameters,
                     AudienceValidator = SkipValidationValidators.SkipAudienceValidation,
                     SignatureKeyValidator = SkipValidationValidators.SkipIssuerSigningKeyValidation,
                     IssuerValidatorAsync = SkipValidationValidators.SkipIssuerValidation,
@@ -118,7 +144,7 @@ public class SignatureValidationTelemetryTests
                 var parameters = new TokenValidationParameters
                 {
                     IssuerSigningKey = primaryKey,
-                    SecondarySignatureValidationParameters = scenario == "validation-disabled" ? null : secondaryParameters,
+                    SecondarySignatureValidationParameters = ignored ? null : secondaryParameters,
                     ValidateIssuer = false,
                     ValidateAudience = false,
                     ValidateLifetime = false
@@ -135,8 +161,8 @@ public class SignatureValidationTelemetryTests
         }
 
         // Assert
-        Assert.Equal(scenario == "success" || scenario == "absent"
-            || scenario == "validation-disabled" || scenario == "telemetry-disabled", succeeded);
+        Assert.Equal(scenario == "success" || scenario == "delegate-success" || absent || ignored || !enabled, succeeded);
+        Assert.Equal(scenario.StartsWith("delegate-", StringComparison.Ordinal) && !absent && !ignored ? 1 : 0, delegateCalls);
         var measurements = listener.GetMeasurements(TelemetryDataRecorder.SignatureValidationCounterName);
         if (!enabled)
         {
@@ -150,7 +176,7 @@ public class SignatureValidationTelemetryTests
         Assert.Contains(primary.Tags, t => t.Key == TelemetryConstants.KeyAlgorithmTag && Equals(t.Value, "RSA-2048"));
         Assert.Contains(primary.Tags, t => t.Key == TelemetryConstants.ErrorTag && Equals(t.Value, TelemetryConstants.SignatureValidationErrors.None));
 
-        if (scenario == "absent" || scenario == "validation-disabled")
+        if (absent || ignored)
         {
             Assert.Single(measurements);
             return;
@@ -166,13 +192,17 @@ public class SignatureValidationTelemetryTests
         Assert.Equal(ExpectedIssuer, tags[TelemetryConstants.IssuerTag]);
         Assert.Equal(scenario == "missing-keys" ? TelemetryConstants.AlgorithmFamilies.None : TelemetryConstants.AlgorithmFamilies.ECDSA,
             tags[TelemetryConstants.AlgorithmTag]);
-        Assert.Equal(scenario == "missing-keys" || scenario == "wrong-kid" || scenario == "algorithm-rejected" ? "NO-KEY" : "ECDSA-P384",
+        Assert.Equal(scenario == "missing-keys" || scenario == "wrong-kid" || scenario == "algorithm-rejected"
+            || scenario == "delegate-null" || scenario == "delegate-throw"
+            || scenario == "delegate-key-not-found" || scenario == "delegate-invalid-signature" ? "NO-KEY"
+            : scenario == "delegate-unsupported" ? "RSA-2048" : "ECDSA-P384",
             tags[TelemetryConstants.KeyAlgorithmTag]);
         string expectedError = scenario switch
         {
-            "success" => TelemetryConstants.SignatureValidationErrors.None,
-            "invalid-signature" => TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed,
-            "algorithm-rejected" => TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported,
+            "success" or "delegate-success" => TelemetryConstants.SignatureValidationErrors.None,
+            "invalid-signature" or "delegate-throw" or "delegate-invalid-signature" => TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed,
+            "algorithm-rejected" or "delegate-algorithm-rejected" or "delegate-unsupported" => TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported,
+            "key-rejected" or "delegate-key-rejected" or "delegate-key-throw" => TelemetryConstants.SignatureValidationErrors.Other,
             _ => TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound
         };
         Assert.Equal(expectedError, tags[TelemetryConstants.ErrorTag]);
@@ -186,9 +216,18 @@ public class SignatureValidationTelemetryTests
                 foreach (string scenario in new[]
                 {
                     "success", "invalid-signature", "algorithm-rejected", "missing-keys",
-                    "wrong-kid", "absent", "validation-disabled", "telemetry-disabled"
+                    "wrong-kid", "absent", "validation-disabled", "telemetry-disabled",
+                    "key-rejected", "delegate-success", "delegate-null", "delegate-throw",
+                    "delegate-unsupported", "delegate-algorithm-rejected", "delegate-key-rejected",
+                    "delegate-key-throw", "delegate-absent", "delegate-ignored", "delegate-disabled"
                 })
                     cases.Add(saml, resultBased, scenario);
+
+        foreach (bool resultBased in new[] { false, true })
+        {
+            cases.Add(false, resultBased, "delegate-key-not-found");
+            cases.Add(false, resultBased, "delegate-invalid-signature");
+        }
 
         return cases;
     }

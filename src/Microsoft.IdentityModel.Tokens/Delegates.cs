@@ -132,6 +132,30 @@ namespace Microsoft.IdentityModel.Tokens
     /// <returns>The validated <see cref="SecurityToken"/>.</returns>
     public delegate SecurityToken SignatureValidator(string token, TokenValidationParameters validationParameters);
 
+#nullable enable
+    /// <summary>
+    /// Validates a secondary signature and returns the key used to validate it.
+    /// </summary>
+    /// <param name="token">The existing parsed token after primary-signature validation. For JWE, this is the signed inner token.</param>
+    /// <param name="validationParameters">The secondary signature policy.</param>
+    /// <param name="configuration">The configuration snapshot when available; otherwise, null, including for classic SAML2.</param>
+    /// <param name="callContext">The validation call context when available; otherwise, null for classic validation.</param>
+    /// <returns>The non-null secondary signing key. Throw an exception if verification fails.</returns>
+    /// <remarks>
+    /// Replaces secondary key selection and cryptographic verification. Wilson still applies secondary
+    /// algorithm and signing-key policy to the returned key before setting <see cref="SecurityToken.SecondarySigningKey"/>.
+    /// The delegate must not modify the token or its primary <see cref="SecurityToken.SigningKey"/>.
+    /// For JWT, throwing <see cref="SecurityTokenSignatureKeyNotFoundException"/> or
+    /// <see cref="SecurityTokenInvalidSignatureException"/> allows the existing configuration-recovery logic
+    /// to retry validation when a configuration manager is configured.
+    /// </remarks>
+    public delegate SecurityKey SecondarySignatureValidator(
+        SecurityToken token,
+        SecondarySignatureValidationParameters validationParameters,
+        BaseConfiguration? configuration,
+        CallContext? callContext);
+#nullable restore
+
     /// <summary>
     /// Validates the signature using additional configuration.
     /// </summary>

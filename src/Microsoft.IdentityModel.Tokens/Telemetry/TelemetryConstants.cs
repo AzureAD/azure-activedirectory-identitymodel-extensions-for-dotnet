@@ -158,9 +158,8 @@ namespace Microsoft.IdentityModel.Telemetry
             public const string None = "None";
 
             /// <summary>
-            /// Signature validation failed after the signature provider was successfully created.
-            /// This is the primary failure case we want to track - when the key is present,
-            /// crypto provider is resolved, but signature verification fails.
+            /// Signature verification failed, including when a signature-validation delegate throws.
+            /// For built-in verification, the key is present and the signature provider was successfully created.
             /// </summary>
             public const string SignatureVerificationFailed = "SignatureVerificationFailed";
 

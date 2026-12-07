@@ -193,7 +193,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             {
                 var secondaryError = Saml2SecondarySignature.Validate(samlToken.Assertion, validationParameters.SecondarySignatureValidationParameters,
                     validationParameters.CryptoProviderFactory, MaximumTokenSizeInBytes, samlToken.Assertion.Id.Value,
-                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew, TelemetryClient);
+                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew, TelemetryClient, configuration, callContext);
                 if (secondaryError is not null)
                     return secondaryError;
             }

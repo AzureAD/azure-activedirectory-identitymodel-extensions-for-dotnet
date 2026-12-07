@@ -9,6 +9,8 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.TestUtils;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.IdentityModel.Tokens.Experimental;
@@ -86,7 +88,14 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                 Assert.IsType(exceptionType, classicResult.Exception);
                 Assert.IsType(exceptionType, result.Error.GetException());
                 if (exceptionType == typeof(SecurityTokenInvalidSignatureException))
+                {
                     Assert.IsType<SignatureValidationError>(result.Error);
+                    if (innerMessage is not null)
+                    {
+                        Assert.Equal(innerMessage, classicResult.Exception.InnerException?.Message);
+                        Assert.Equal(innerMessage, result.Error.InnerException?.Message);
+                    }
+                }
                 else
                 {
                     if (exceptionType == typeof(SecurityTokenInvalidAlgorithmException))
@@ -195,6 +204,262 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                 ? 0 : scenario == "rollover" ? 4 : 2, keyCalls);
         }
 
+        [Theory]
+        [InlineData("accept")]
+        [InlineData("crypto-bypass")]
+        [InlineData("empty-algorithms")]
+        [InlineData("null")]
+        [InlineData("throw")]
+        [InlineData("algorithm-reject")]
+        [InlineData("key-reject")]
+        [InlineData("unsupported-key")]
+        [InlineData("not-allowed")]
+        [InlineData("malformed")]
+        [InlineData("absent")]
+        [InlineData("required")]
+        [InlineData("ignored")]
+        public async Task SecondarySignatureOverride_BothPipelines_RetainsPolicy(string scenario)
+        {
+            // Arrange
+            var policy = SecondaryParameters(scenario == "required");
+            policy.SigningKeys.Clear();
+            var seen = new List<SecurityToken>();
+            policy.SignatureValidator = (token, parameters, configuration, callContext) =>
+            {
+                Assert.Same(policy, parameters);
+                Assert.Null(configuration);
+                Assert.Equal(seen.Count == 0, callContext is null);
+                Assert.Same(Default.AsymmetricSigningCredentials.Key, token.SigningKey);
+                Assert.Null(token.SecondarySigningKey);
+                seen.Add(token);
+                if (scenario == "throw")
+                    throw new InvalidOperationException("secondary signature callback");
+
+                return scenario == "null" ? null
+                    : scenario == "unsupported-key" ? KeyingMaterial.RsaSigningCreds_2048.Key
+                    : SecondaryCredentials.Key;
+            };
+            int algorithmCalls = 0;
+            int keyCalls = 0;
+            policy.AlgorithmValidator = (algorithm, key, token) =>
+            {
+                algorithmCalls++;
+                Assert.Equal(SecondaryCredentials.Algorithm, algorithm);
+                Assert.Same(SecondaryCredentials.Key, key);
+                Assert.Contains(token, seen);
+                return scenario != "algorithm-reject";
+            };
+            policy.SigningKeyValidator = (key, token) =>
+            {
+                keyCalls++;
+                Assert.Same(SecondaryCredentials.Key, key);
+                Assert.Null(token.SecondarySigningKey);
+                return scenario != "key-reject";
+            };
+            if (scenario == "null" || scenario == "throw")
+                policy.SigningKeys.Add(SecondaryCredentials.Key);
+            if (scenario == "empty-algorithms" || scenario == "not-allowed")
+                policy.ValidAlgorithms.Clear();
+            if (scenario == "not-allowed")
+                policy.ValidAlgorithms.Add(SecurityAlgorithms.RsaSha256);
+
+            var handler = new JsonWebTokenHandler();
+            string encoded = handler.CreateToken(Descriptor(scenario != "absent" && scenario != "required"));
+            if (scenario == "crypto-bypass" || scenario == "malformed")
+            {
+                string payload = Base64UrlEncoder.Decode(new JsonWebToken(encoded).EncodedPayload)
+                    .Replace(",\"xms_sig2\":\"", scenario == "malformed" ? ",\"xms_sig2\":\"!" : ",\"xms_sig2\":\"A");
+                encoded = handler.CreateToken(payload, Default.AsymmetricSigningCredentials);
+            }
+            bool skipped = scenario == "absent" || scenario == "required" || scenario == "ignored"
+                || scenario == "not-allowed" || scenario == "malformed";
+            bool compatible = !skipped && scenario != "null" && scenario != "throw" && scenario != "unsupported-key";
+            bool expected = scenario == "accept" || scenario == "crypto-bypass" || scenario == "empty-algorithms"
+                || scenario == "absent" || scenario == "ignored";
+            Type exceptionType = scenario == "algorithm-reject" ? typeof(SecurityTokenInvalidAlgorithmException)
+                : scenario == "key-reject" ? typeof(SecurityTokenInvalidSigningKeyException)
+                : typeof(SecurityTokenInvalidSignatureException);
+
+            // Act / Assert
+            await AssertValidation(encoded, expected, scenario == "ignored" ? null : policy, exceptionType: exceptionType,
+                innerMessage: scenario == "throw" ? "secondary signature callback" : null,
+                assertValidatedToken: token =>
+                {
+                    Assert.Same(skipped ? null : SecondaryCredentials.Key, token.SecondarySigningKey);
+                    Assert.Same(Default.AsymmetricSigningCredentials.Key, token.SigningKey);
+                    if (!skipped)
+                        Assert.Contains(token, seen);
+                });
+            Assert.Equal(skipped ? 0 : 2, seen.Count);
+            Assert.Equal(compatible ? 2 : 0, algorithmCalls);
+            Assert.Equal(compatible && scenario != "algorithm-reject" ? 2 : 0, keyCalls);
+            if (!expected)
+                Assert.All(seen, token => Assert.Null(token.SecondarySigningKey));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SecondarySignatureOverride_UsesExistingTokenAndConfiguration(bool resultBased)
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            var token = new JsonWebToken(handler.CreateToken(Descriptor()));
+            var configuration = new OpenIdConnectConfiguration { Issuer = Default.Issuer };
+            configuration.SigningKeys.Add(Default.AsymmetricSigningCredentials.Key);
+            var manager = new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration);
+            var context = new CallContext();
+            var policy = SecondaryParameters();
+            policy.SigningKeys.Clear();
+            int calls = 0;
+            int reads = 0;
+            policy.SignatureValidator = (actualToken, parameters, actualConfiguration, actualContext) =>
+            {
+                calls++;
+                Assert.Same(token, actualToken);
+                Assert.Same(policy, parameters);
+                Assert.Same(configuration, actualConfiguration);
+                Assert.Same(resultBased ? context : null, actualContext);
+                return SecondaryCredentials.Key;
+            };
+
+            // Act / Assert
+            if (resultBased)
+            {
+                var parameters = ValidationUtils.CreateValidationParameters(audiences: [Default.Audience], issuers: [Default.Issuer]);
+                parameters.ConfigurationManager = manager;
+                parameters.SecondarySignatureValidationParameters = policy;
+                var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, parameters, context);
+                Assert.True(result.Succeeded, result.Succeeded ? null : result.Error.Message);
+                Assert.Same(token, result.Result.SecurityToken);
+            }
+            else
+            {
+                var parameters = new TokenValidationParameters
+                {
+                    ValidAudience = Default.Audience,
+                    ValidIssuer = Default.Issuer,
+                    ConfigurationManager = manager,
+                    SecondarySignatureValidationParameters = policy,
+                    TokenReader = (_, _) => { reads++; return token; }
+                };
+                var result = await handler.ValidateTokenAsync(token.EncodedToken, parameters);
+                Assert.True(result.IsValid, result.Exception?.ToString());
+                Assert.Same(token, result.SecurityToken);
+            }
+            Assert.Equal(1, calls);
+            Assert.Equal(resultBased ? 0 : 1, reads);
+        }
+
+        [Theory]
+        [InlineData(false, "key-not-found", true)]
+        [InlineData(false, "invalid-signature", true)]
+        [InlineData(true, "key-not-found", true)]
+        [InlineData(true, "invalid-signature", true)]
+        [InlineData(false, "key-not-found", false)]
+        [InlineData(false, "invalid-signature", false)]
+        [InlineData(true, "key-not-found", false)]
+        [InlineData(true, "invalid-signature", false)]
+        [InlineData(true, "unexpected", false)]
+        public async Task SecondarySignatureOverride_ConfigurationRefresh_RetainsFailureSemantics(
+            bool resultBased, string failure, bool acceptsRefreshedConfiguration)
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            var token = new JsonWebToken(handler.CreateToken(Descriptor()));
+            var configuration = new OpenIdConnectConfiguration { Issuer = Default.Issuer };
+            configuration.SigningKeys.Add(Default.AsymmetricSigningCredentials.Key);
+            var refreshedConfiguration = new OpenIdConnectConfiguration { Issuer = Default.Issuer };
+            refreshedConfiguration.SigningKeys.Add(Default.AsymmetricSigningCredentials.Key);
+            refreshedConfiguration.SigningKeys.Add(SecondaryCredentials.Key);
+            var manager = new MockConfigurationManager<OpenIdConnectConfiguration>(configuration)
+            {
+                RefreshedConfiguration = refreshedConfiguration,
+                UseLastKnownGoodConfiguration = false
+            };
+            Exception exception = failure switch
+            {
+                "key-not-found" => new SecurityTokenSignatureKeyNotFoundException("secondary key not found"),
+                "invalid-signature" => new SecurityTokenInvalidSignatureException("secondary signature invalid"),
+                _ => new InvalidOperationException("unexpected secondary callback failure")
+            };
+            var context = new CallContext();
+            var seenConfigurations = new List<BaseConfiguration>();
+            var policy = SecondaryParameters();
+            policy.SignatureValidator = (actualToken, parameters, actualConfiguration, actualContext) =>
+            {
+                seenConfigurations.Add(actualConfiguration);
+                Assert.Same(token, actualToken);
+                Assert.Same(policy, parameters);
+                Assert.Same(resultBased ? context : null, actualContext);
+                Assert.Same(Default.AsymmetricSigningCredentials.Key, token.SigningKey);
+                Assert.Null(token.SecondarySigningKey);
+                if (acceptsRefreshedConfiguration && actualConfiguration.SigningKeys.Contains(SecondaryCredentials.Key))
+                    return SecondaryCredentials.Key;
+
+                throw exception;
+            };
+            bool recoverable = failure != "unexpected";
+            bool expected = recoverable && acceptsRefreshedConfiguration;
+            Exception actualException = null;
+
+            // Act / Assert
+            if (resultBased)
+            {
+                var parameters = ValidationUtils.CreateValidationParameters(audiences: [Default.Audience], issuers: [Default.Issuer]);
+                parameters.ConfigurationManager = manager;
+                parameters.SecondarySignatureValidationParameters = policy;
+                var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, parameters, context);
+                Assert.True(result.Succeeded == expected, result.Succeeded ? null : result.Error.Message);
+                if (result.Succeeded)
+                {
+                    Assert.Same(token, result.Result.SecurityToken);
+                }
+                else
+                {
+                    ValidationFailureType expectedFailure = failure switch
+                    {
+                        "key-not-found" => SignatureValidationFailure.SigningKeyNotFound,
+                        "invalid-signature" => SignatureValidationFailure.ValidationFailed,
+                        _ => SignatureValidationFailure.ValidatorThrew
+                    };
+                    Assert.Equal(expectedFailure, result.Error.FailureType);
+                    actualException = result.Error.GetException();
+                }
+            }
+            else
+            {
+                var parameters = new TokenValidationParameters
+                {
+                    ValidAudience = Default.Audience,
+                    ValidIssuer = Default.Issuer,
+                    ConfigurationManager = manager,
+                    SecondarySignatureValidationParameters = policy
+                };
+                var result = await handler.ValidateTokenAsync((SecurityToken)token, parameters);
+                Assert.True(result.IsValid == expected, result.Exception?.ToString());
+                if (result.IsValid)
+                    Assert.Same(token, result.SecurityToken);
+                actualException = result.Exception;
+            }
+
+            Assert.Equal(recoverable ? 2 : 1, seenConfigurations.Count);
+            Assert.Same(configuration, seenConfigurations[0]);
+            if (recoverable)
+                Assert.Same(refreshedConfiguration, seenConfigurations[1]);
+            Assert.Same(recoverable ? refreshedConfiguration : configuration,
+                await manager.GetBaseConfigurationAsync(CancellationToken.None));
+            Assert.Same(expected ? SecondaryCredentials.Key : null, token.SecondarySigningKey);
+            Assert.Same(Default.AsymmetricSigningCredentials.Key, token.SigningKey);
+            if (!expected)
+            {
+                Assert.IsType(failure == "key-not-found"
+                    ? typeof(SecurityTokenSignatureKeyNotFoundException)
+                    : typeof(SecurityTokenInvalidSignatureException), actualException);
+                Assert.Same(exception, actualException.InnerException);
+            }
+        }
+
         [Fact]
         public async Task SecondarySigningKey_UnconfiguredSignatureDelegate_DoesNotRetainPreviousKey()
         {
@@ -284,9 +549,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
         }
 
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public async Task SecondarySigningKey_EncryptedToken_BelongsToSignedInnerToken(bool resultBased)
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public async Task SecondarySigningKey_EncryptedToken_BelongsToSignedInnerToken(bool resultBased, bool signatureOverride)
         {
             // Arrange
             var handler = new JsonWebTokenHandler();
@@ -306,6 +573,18 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                 signingKeys: [Default.AsymmetricSigningCredentials.Key],
                 decryptionKeys: [descriptor.EncryptingCredentials.Key]);
             experimental.SecondarySignatureValidationParameters = SecondaryParameters();
+            int calls = 0;
+            if (signatureOverride)
+            {
+                SecondarySignatureValidator validator = (signedToken, _, _, _) =>
+                {
+                    calls++;
+                    Assert.False(Assert.IsType<JsonWebToken>(signedToken).IsEncrypted);
+                    return SecondaryCredentials.Key;
+                };
+                classic.SecondarySignatureValidationParameters.SignatureValidator = validator;
+                experimental.SecondarySignatureValidationParameters.SignatureValidator = validator;
+            }
             async Task<bool> Validate() => resultBased
                 ? (await ((IResultBasedValidation)handler).ValidateTokenAsync(token, experimental, new CallContext())).Succeeded
                 : (await handler.ValidateTokenAsync(token, classic)).IsValid;
@@ -321,6 +600,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             experimental.DecryptionKeys.Clear();
             Assert.False(await Validate());
             Assert.Null(innerToken.SecondarySigningKey);
+            Assert.Equal(signatureOverride ? 1 : 0, calls);
         }
 
         [Theory]
@@ -333,7 +613,14 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
         [InlineData("future", true, false)]
         [InlineData("expired", false, true)]
         [InlineData("future", false, true)]
-        public async Task SecondaryCertificate_BothPipelines_UsesOuterClockAndIndependentPolicy(string state, bool optOut, bool custom)
+        [InlineData("expired", false, false, true)]
+        [InlineData("future", false, false, true)]
+        [InlineData("skew", false, false, true)]
+        [InlineData("strict-skew", false, false, true)]
+        [InlineData("expired", true, false, true)]
+        [InlineData("expired", false, true, true)]
+        public async Task SecondaryCertificate_BothPipelines_UsesOuterClockAndIndependentPolicy(
+            string state, bool optOut, bool custom, bool signatureOverride = false)
         {
             // Arrange
             var certificate = KeyingMaterial.DefaultCert_2048;
@@ -352,6 +639,12 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                 policy.ValidateCertificateLifetime = false;
             using var publicCertificate = TestUtils.CertificateHelper.LoadX509Certificate(Convert.ToBase64String(certificate.RawData));
             policy.SigningKeys.Add(new X509SecurityKey(publicCertificate) { KeyId = "secondary-certificate" });
+            if (signatureOverride)
+            {
+                SecurityKey key = policy.SigningKeys[0];
+                policy.SigningKeys.Clear();
+                policy.SignatureValidator = (_, _, _, _) => key;
+            }
             policy.ValidAlgorithms.Add(SecurityAlgorithms.RsaSha256);
             int calls = 0;
             if (custom)
@@ -939,6 +1232,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             resultBased.SecondarySignatureValidationParameters.ValidateCertificateLifetime = false;
             classic.SecondarySignatureValidationParameters.AlgorithmValidator = (_, _, _) => false;
             resultBased.SecondarySignatureValidationParameters.SigningKeyValidator = (_, _) => false;
+            classic.SecondarySignatureValidationParameters.SignatureValidator = (_, _, _, _) => SecondaryCredentials.Key;
+            resultBased.SecondarySignatureValidationParameters.SignatureValidator = (_, _, _, _) => SecondaryCredentials.Key;
 
             // Act
             TokenValidationParameters classicClone = classic.Clone();
@@ -959,6 +1254,10 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                 classicClone.SecondarySignatureValidationParameters.AlgorithmValidator);
             Assert.Same(resultBased.SecondarySignatureValidationParameters.SigningKeyValidator,
                 resultClone.SecondarySignatureValidationParameters.SigningKeyValidator);
+            Assert.Same(classic.SecondarySignatureValidationParameters.SignatureValidator,
+                classicClone.SecondarySignatureValidationParameters.SignatureValidator);
+            Assert.Same(resultBased.SecondarySignatureValidationParameters.SignatureValidator,
+                resultClone.SecondarySignatureValidationParameters.SignatureValidator);
         }
 
         [Fact]

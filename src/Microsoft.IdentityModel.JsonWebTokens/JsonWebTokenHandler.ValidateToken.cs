@@ -151,7 +151,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                         validatedToken,
                         validationParameters.SecondarySignatureValidationParameters,
                         validationParameters.CryptoProviderFactory,
-                        validationParameters.TimeProvider, validationParameters.ClockSkew);
+                        validationParameters.TimeProvider, validationParameters.ClockSkew, configuration, null);
                     if (secondaryError is not null)
                         throw LogHelper.LogExceptionMessage(secondaryError.GetException());
 

@@ -8,10 +8,12 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
+using Microsoft.IdentityModel.Logging;
 using Microsoft.IdentityModel.Telemetry;
 using Microsoft.IdentityModel.Tokens.Experimental;
 using Microsoft.IdentityModel.Tokens.Saml;
 using Microsoft.IdentityModel.Xml;
+using TokenLogMessages = Microsoft.IdentityModel.Tokens.LogMessages;
 
 namespace Microsoft.IdentityModel.Tokens.Saml2
 {
@@ -107,9 +109,11 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             }
         }
 
+        // Configuration and callContext can be null when the calling pipeline does not expose them.
         internal static ValidationError Validate(Saml2Assertion assertion, SecondarySignatureValidationParameters parameters,
             CryptoProviderFactory cryptoProviderFactory, int maximumSize, string consumedId,
-            SecurityToken securityToken, TimeProvider timeProvider, TimeSpan clockSkew, ITelemetryClient telemetryClient)
+            SecurityToken securityToken, TimeProvider timeProvider, TimeSpan clockSkew, ITelemetryClient telemetryClient,
+            BaseConfiguration configuration, CallContext callContext)
         {
             securityToken.SecondarySigningKey = null;
             if (parameters is null)
@@ -146,7 +150,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                     return null;
                 }
 
-                if (parameters.SigningKeys.Count == 0)
+                if (parameters.SignatureValidator is null && parameters.SigningKeys.Count == 0)
                 {
                     CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
                         TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound, assertion.Issuer.Value, null, null);
@@ -195,6 +199,61 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 if (digest.Length != 64 || !Utility.AreEqual(digest, ComputeDigest(canonicalBytes, boundaries)))
                     throw Invalid();
 
+                if (parameters.SignatureValidator is not null)
+                {
+                    SecurityKey key;
+                    try
+                    {
+                        key = parameters.SignatureValidator(securityToken, parameters, configuration, callContext);
+                    }
+#pragma warning disable CA1031 // Convert exceptions from application callbacks to explicit validation failures.
+                    catch (Exception exception)
+#pragma warning restore CA1031
+                    {
+                        CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
+                            TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed, assertion.Issuer.Value, algorithm, null);
+                        return new SignatureValidationError(
+                            new MessageDetail(TokenLogMessages.IDX10283), SignatureValidationFailure.ValidatorThrew,
+                            ValidationError.GetCurrentStackFrame(), exception);
+                    }
+
+                    if (key is null)
+                    {
+                        CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
+                            TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound, assertion.Issuer.Value, algorithm, null);
+                        return new SignatureValidationError(
+                            new MessageDetail(TokenLogMessages.IDX10284), SignatureValidationFailure.ValidationFailed,
+                            ValidationError.GetCurrentStackFrame(), null);
+                    }
+
+                    CryptoProviderFactory factory = cryptoProviderFactory ?? key.CryptoProviderFactory;
+                    if (!factory.IsSupportedAlgorithm(algorithm, key))
+                    {
+                        CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
+                            TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported, assertion.Issuer.Value, algorithm, key);
+                        return new SignatureValidationError(
+                            new MessageDetail(TokenLogMessages.IDX10285, LogHelper.MarkAsNonPII(algorithm)),
+                            SignatureValidationFailure.ValidationFailed, ValidationError.GetCurrentStackFrame(), null);
+                    }
+
+                    var algorithmError = Validators.ValidateSecondaryAlgorithm(algorithm, key, securityToken, parameters);
+                    if (algorithmError is not null)
+                    {
+                        CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
+                            TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported, assertion.Issuer.Value, algorithm, key);
+                        return algorithmError;
+                    }
+
+                    var keyError = Validators.ValidateSecondarySigningKey(key, securityToken, parameters, timeProvider, clockSkew);
+                    CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
+                        keyError is null ? TelemetryConstants.SignatureValidationErrors.None : TelemetryConstants.SignatureValidationErrors.Other,
+                        assertion.Issuer.Value, algorithm, key);
+                    if (keyError is null)
+                        securityToken.SecondarySigningKey = key;
+
+                    return keyError;
+                }
+
                 byte[] descriptorBytes = Canonicalize(descriptor);
                 ValidationError policyError = null;
                 bool matchingKeyFound = false;
@@ -212,7 +271,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                         continue;
                     }
 
-                    var algorithmError = parameters.ValidateAlgorithm(algorithm, key, securityToken);
+                    var algorithmError = Validators.ValidateSecondaryAlgorithm(algorithm, key, securityToken, parameters);
                     if (algorithmError is not null)
                     {
                         CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
@@ -257,9 +316,9 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                             throw;
                         }
 
-                        CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
-                            verified ? TelemetryConstants.SignatureValidationErrors.None : TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed,
-                            assertion.Issuer.Value, algorithm, key);
+                        if (!verified)
+                            CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
+                                TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed, assertion.Issuer.Value, algorithm, key);
                     }
                     finally
                     {
@@ -269,7 +328,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
                     if (verified)
                     {
-                        var keyError = parameters.ValidateSigningKey(key, securityToken, timeProvider, clockSkew);
+                        var keyError = Validators.ValidateSecondarySigningKey(key, securityToken, parameters, timeProvider, clockSkew);
+                        CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
+                            keyError is null ? TelemetryConstants.SignatureValidationErrors.None : TelemetryConstants.SignatureValidationErrors.Other,
+                            assertion.Issuer.Value, algorithm, key);
                         if (keyError is null)
                             securityToken.SecondarySigningKey = key;
 
