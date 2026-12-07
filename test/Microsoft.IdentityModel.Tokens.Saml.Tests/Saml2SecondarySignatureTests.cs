@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Claims;
@@ -24,6 +25,47 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
         private const string Issuer = "https://secondary.example";
         private const string Audience = "secondary-audience";
         private const string Algorithm = SecurityAlgorithms.RsaSha256Signature;
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task SecondaryFailure_ResultBased_DoesNotConsumeReplayCache(bool proofPresent, bool preread)
+        {
+            // Arrange
+            using var fixture = new Fixture();
+            string token = fixture.Create(proofPresent);
+            string replayKey = fixture.Handler.ReadSaml2Token(token).Assertion.CanonicalString;
+            var cache = new ReplayCache();
+            var policy = fixture.Policy(proofPresent);
+            policy.SigningKeys.Clear();
+            var parameters = fixture.ResultParameters(policy);
+            parameters.TokenReplayCache = cache;
+            var handler = (IResultBasedValidation)fixture.Handler;
+            Task<ValidationResult<ValidatedToken, ValidationError>> Validate() => preread
+                ? handler.ValidateTokenAsync(fixture.Handler.ReadToken(token), parameters, new CallContext())
+                : handler.ValidateTokenAsync(token, parameters, new CallContext());
+
+            // Act / Assert
+            var result = await Validate();
+            if (proofPresent)
+            {
+                Assert.False(result.Succeeded);
+                Assert.IsType<SignatureValidationError>(result.Error);
+                Assert.False(cache.TryFind(replayKey));
+
+                policy.SigningKeys.Add(fixture.SecondaryKey);
+                result = await Validate();
+            }
+
+            Assert.True(result.Succeeded, result.Succeeded ? null : result.Error.Message);
+            Assert.True(cache.TryFind(replayKey));
+
+            result = await Validate();
+            Assert.False(result.Succeeded);
+            Assert.IsType<SecurityTokenReplayDetectedException>(result.Error.GetException());
+        }
 
         [Theory]
         [InlineData("accept")]
@@ -715,6 +757,15 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
 #else
             return RSA.Create(2048);
 #endif
+        }
+
+        private sealed class ReplayCache : ITokenReplayCache
+        {
+            private readonly HashSet<string> _tokens = new HashSet<string>(StringComparer.Ordinal);
+
+            public bool TryAdd(string securityToken, DateTime expiresOn) => _tokens.Add(securityToken);
+
+            public bool TryFind(string securityToken) => _tokens.Contains(securityToken);
         }
 
         private sealed class Fixture : IDisposable

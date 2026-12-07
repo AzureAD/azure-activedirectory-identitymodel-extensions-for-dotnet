@@ -138,14 +138,17 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             if (!issuerResult.Succeeded)
                 return issuerResult.Error!.AddCurrentStackFrame();
 
-            ValidationResult<DateTime?, ValidationError>? tokenReplayResult = Validators.ValidateTokenReplayInternal(
-                        samlToken.Assertion!.Conditions?.NotOnOrAfter,
-                        samlToken.Assertion!.CanonicalString!,
-                        validationParameters,
-                        callContext);
+            if (validationParameters.SecondarySignatureValidationParameters is null)
+            {
+                ValidationResult<DateTime?, ValidationError> tokenReplayResult = Validators.ValidateTokenReplayInternal(
+                    samlToken.Assertion!.Conditions?.NotOnOrAfter,
+                    samlToken.Assertion!.CanonicalString!,
+                    validationParameters,
+                    callContext);
 
-            if (!tokenReplayResult.Value.Succeeded)
-                return tokenReplayResult.Value.Error!.AddCurrentStackFrame();
+                if (!tokenReplayResult.Succeeded)
+                    return tokenReplayResult.Error!.AddCurrentStackFrame();
+            }
 
             ValidationResult<string, ValidationError> algorithmResult =
                 Validators.ValidateAlgorithmInternal(
@@ -211,6 +214,18 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
             if (!signingKeyResult.Succeeded)
                 return signingKeyResult.Error!.AddCurrentStackFrame();
+
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+            {
+                ValidationResult<DateTime?, ValidationError> tokenReplayResult = Validators.ValidateTokenReplayInternal(
+                    samlToken.Assertion.Conditions?.NotOnOrAfter,
+                    samlToken.Assertion.CanonicalString,
+                    validationParameters,
+                    callContext);
+
+                if (!tokenReplayResult.Succeeded)
+                    return tokenReplayResult.Error!.AddCurrentStackFrame();
+            }
 
             return new ValidatedToken(samlToken, this, validationParameters)
             {
