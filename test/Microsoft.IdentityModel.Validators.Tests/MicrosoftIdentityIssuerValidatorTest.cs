@@ -20,6 +20,11 @@ using Xunit;
 
 namespace Microsoft.IdentityModel.Validators.Tests
 {
+    // The test constructor clears the process-wide validator cache.
+    [CollectionDefinition(nameof(MicrosoftIdentityIssuerValidatorTest), DisableParallelization = true)]
+    public class MicrosoftIdentityIssuerValidatorTestCollection { }
+
+    [Collection(nameof(MicrosoftIdentityIssuerValidatorTest))]
     public class MicrosoftIdentityIssuerValidatorTest
     {
         private readonly HttpClient _httpClient;
@@ -553,7 +558,7 @@ namespace Microsoft.IdentityModel.Validators.Tests
                 Issuer = ValidatorConstants.B2CIssuer
             });
 
-            var validator = new AadIssuerValidator(null, ValidatorConstants.B2CAuthority);
+            var validator = CreateIssuerValidatorWithConfigurationProvider(ValidatorConstants.B2CAuthority, _ => configurationManager);
 
             var tokenValidationParams = new TokenValidationParameters()
             {
