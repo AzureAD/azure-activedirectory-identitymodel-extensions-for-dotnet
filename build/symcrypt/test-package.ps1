@@ -24,6 +24,7 @@ try {
 New-Item -ItemType Directory "$output\feed", "$output\consumer", "$output\results" | Out-Null
 Copy-Item $Package "$output\feed"
 Copy-Item "$root\test\Microsoft.IdentityModel.SymCrypt.PackageTests\*" "$output\consumer"
+Copy-Item "$root\build\dependencies.props" "$output\consumer"
 [xml]$config = '<configuration><packageSources><clear /></packageSources></configuration>'
 foreach ($source in @(@('validation', "$output\feed"), @('dependencies', $DependencySource))) {
     $entry = $config.CreateElement('add')
@@ -32,7 +33,8 @@ foreach ($source in @(@('validation', "$output\feed"), @('dependencies', $Depend
 }
 $config.Save("$output\consumer\NuGet.Config")
 $project = "$output\consumer\Microsoft.IdentityModel.SymCrypt.PackageTests.csproj"
-$properties = @("-p:SymCryptValidationVersion=$version", "-p:RestorePackagesPath=$output\packages", '-p:PlatformTarget=x64')
+$properties = @("-p:SymCryptValidationVersion=$version", "-p:RestorePackagesPath=$output\packages",
+    '-p:SymCryptDependenciesProps=dependencies.props', '-p:PlatformTarget=x64')
 function Invoke-Checked([string] $Name, [string] $Command, [string[]] $Arguments) {
     & $Command @Arguments 2>&1 | Tee-Object "$output\results\$Name.log" | Write-Host
     if ($LASTEXITCODE) { throw "$Name failed with exit code $LASTEXITCODE." }
