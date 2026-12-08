@@ -67,6 +67,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
         /// <summary>
         /// Gets the canonicalized (ExclusiveC14n) representation without comments.
         /// </summary>
+        /// <exception cref="Saml2SecurityTokenReadException">The recorded assertion XML could not be canonicalized.</exception>
         public string CanonicalString
         {
             get
@@ -75,7 +76,14 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 {
                     if (XmlTokenStream != null)
                     {
-                        _canonicalString = CanonicalizingTransfrom.GetString(XmlTokenStream, false, null);
+                        try
+                        {
+                            _canonicalString = CanonicalizingTransfrom.GetString(XmlTokenStream, false, null);
+                        }
+                        catch (ArgumentException ex)
+                        {
+                            throw Saml2Serializer.LogReadException(LogMessages.IDX13004, ex);
+                        }
                     }
                     else
                     {
