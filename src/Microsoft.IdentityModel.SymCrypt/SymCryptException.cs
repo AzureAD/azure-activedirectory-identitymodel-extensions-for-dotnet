@@ -6,7 +6,7 @@ using System.Security.Cryptography;
 
 namespace Microsoft.IdentityModel.SymCrypt
 {
-    /// <summary>The operation that failed during explicit SymCrypt signing.</summary>
+    /// <summary>The operation that failed during an explicit SymCrypt operation.</summary>
     public enum SymCryptFailureStage
     {
         /// <summary>The operating system is unsupported.</summary>
@@ -24,7 +24,13 @@ namespace Microsoft.IdentityModel.SymCrypt
         /// <summary>Allocation, import, or public-key matching failed.</summary>
         KeyImport,
         /// <summary>Native signing failed.</summary>
-        Signing
+        Signing,
+        /// <summary>Native key generation failed.</summary>
+        KeyGeneration,
+        /// <summary>Native public-key export failed.</summary>
+        PublicKeyExport,
+        /// <summary>Native verification failed for a reason other than an invalid signature.</summary>
+        Verification
     }
 
     /// <summary>A SymCrypt failure with safe stage and numeric diagnostics and the original cause.</summary>

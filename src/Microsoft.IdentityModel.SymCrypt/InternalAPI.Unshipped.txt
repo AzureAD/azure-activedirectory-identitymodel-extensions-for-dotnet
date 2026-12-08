@@ -1,0 +1,3 @@
+static Microsoft.IdentityModel.SymCrypt.SymCryptMlDsa.Bind<T>(string name) -> T
+static Microsoft.IdentityModel.SymCrypt.SymCryptMlDsa.Check(uint error, Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage operation) -> void
+static Microsoft.IdentityModel.SymCrypt.SymCryptMlDsa.Failure(Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage stage, System.Exception cause = null, uint? nativeError = null) -> Microsoft.IdentityModel.SymCrypt.SymCryptException

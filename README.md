@@ -16,13 +16,12 @@ Whether you're building secure APIs, implementing token validation, or managing 
 
 ### SymCrypt extraction (local, nonshipping design)
 
-`Microsoft.IdentityModel.SymCrypt` owns explicit, synchronous ML-DSA signing through
-SymCrypt: constrained native loading, ABI binding, original-provider expanded-key
-export, temporary key import, public-key matching, signing, and cleanup. Its narrow
-`SymCryptMlDsa.SignData(MLDsa, byte[], byte[])` API borrows all inputs and reports
-typed failure stages; it does not select a backend, handle JWTs, or depend on MSAL,
-Tokens, Protocols, or logging. Callers must not mutate arrays or dispose the key
-concurrently with signing.
+`Microsoft.IdentityModel.SymCrypt` provides explicit ML-DSA and Composite ML-DSA
+key generation, import, public-key export, signing, and verification. Generated
+private keys stay in disposable native handles. The existing
+`SymCryptMlDsa.SignData(MLDsa, byte[], byte[])` overload still borrows all inputs
+and honours the original provider's export policy. The package does not select
+a backend, handle JWTs, or depend on MSAL, Tokens, Protocols, or logging.
 
 MSAL retains native-first selection, credential acquisition and disposal, JWTs,
 logging, and safe translation to existing MSAL errors. KeyAttestation's existing

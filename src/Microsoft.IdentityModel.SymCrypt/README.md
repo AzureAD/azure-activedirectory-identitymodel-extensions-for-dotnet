@@ -1,6 +1,25 @@
 # Microsoft.IdentityModel.SymCrypt
 
-Explicit synchronous pure ML-DSA signing, with no native-first policy or JWT handling:
+Explicit synchronous ML-DSA and Composite ML-DSA key generation, signing and
+verification, with no native-first policy or JWT handling:
+
+```csharp
+var algorithm = SymCryptSignatureAlgorithm.MlDsa44EcdsaP256Sha256;
+using var signer = SymCryptSigningKey.Generate(algorithm);
+byte[] publicKey = signer.ExportPublicKey();
+byte[] proofSignature = signer.SignData(data);
+
+using var verifier = SymCryptSigningKey.ImportPublicKey(algorithm, publicKey);
+bool valid = verifier.VerifyData(data, proofSignature);
+```
+
+Generated private keys remain in disposable native handles. Raw private-key
+import is also available for callers that already own the expanded ML-DSA or
+SymCrypt Composite ML-DSA bytes; the caller is responsible for clearing that
+buffer. Operations use an empty context and return raw signatures. Composite
+signatures can vary in length; only the bytes written by SymCrypt are returned.
+
+The existing BCL-key overload supports pure ML-DSA:
 
 ```csharp
 byte[] signature = SymCryptMlDsa.SignData(key, expectedRawPublicKey, data);
@@ -20,6 +39,10 @@ Native initialization is lazy per loaded assembly and retains initialization
 failure. Correct deployment and restart after initialization failure. Assets are
 loaded only from absolute host native-probe paths or application deployment paths,
 never CWD, PATH, or downloads.
+
+The solution's ordinary test lane excludes tests tagged `SymCryptNative`. The
+dedicated native lane stages the checksum-pinned 103.13.0 release binary and
+runs those tests without using a production native NuGet package.
 
 **Not released.** Production packing requires an approved `Microsoft.SymCrypt`
 version. Source tag 103.13.0 and nuspec placeholder 0.0.0 are not such a version.

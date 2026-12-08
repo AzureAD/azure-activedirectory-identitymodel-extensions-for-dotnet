@@ -12,5 +12,24 @@ Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.KeyImport = 6 -> Microsoft
 Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.NativeLoad = 3 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
 Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Platform = 0 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
 Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Signing = 7 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
+Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.KeyGeneration = 8 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
+Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.PublicKeyExport = 9 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
+Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Verification = 10 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
 Microsoft.IdentityModel.SymCrypt.SymCryptMlDsa
 static Microsoft.IdentityModel.SymCrypt.SymCryptMlDsa.SignData(System.Security.Cryptography.MLDsa key, byte[] expectedPublicKey, byte[] data) -> byte[]
+Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm
+Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm.MlDsa44 = 0 -> Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm
+Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm.MlDsa65 = 1 -> Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm
+Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm.MlDsa87 = 2 -> Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm
+Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm.MlDsa44EcdsaP256Sha256 = 3 -> Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm
+Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm.MlDsa65EcdsaP256Sha512 = 4 -> Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm
+Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm.MlDsa65EcdsaP384Sha512 = 5 -> Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm
+Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm.MlDsa87EcdsaP384Sha512 = 6 -> Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm
+Microsoft.IdentityModel.SymCrypt.SymCryptSigningKey
+Microsoft.IdentityModel.SymCrypt.SymCryptSigningKey.Dispose() -> void
+Microsoft.IdentityModel.SymCrypt.SymCryptSigningKey.ExportPublicKey() -> byte[]
+Microsoft.IdentityModel.SymCrypt.SymCryptSigningKey.SignData(byte[] data) -> byte[]
+Microsoft.IdentityModel.SymCrypt.SymCryptSigningKey.VerifyData(byte[] data, byte[] signature) -> bool
+static Microsoft.IdentityModel.SymCrypt.SymCryptSigningKey.Generate(Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm algorithm) -> Microsoft.IdentityModel.SymCrypt.SymCryptSigningKey
+static Microsoft.IdentityModel.SymCrypt.SymCryptSigningKey.ImportPrivateKey(Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm algorithm, byte[] privateKey) -> Microsoft.IdentityModel.SymCrypt.SymCryptSigningKey
+static Microsoft.IdentityModel.SymCrypt.SymCryptSigningKey.ImportPublicKey(Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm algorithm, byte[] publicKey) -> Microsoft.IdentityModel.SymCrypt.SymCryptSigningKey

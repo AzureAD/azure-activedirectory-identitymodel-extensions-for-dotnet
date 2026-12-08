@@ -18,6 +18,7 @@ namespace Microsoft.IdentityModel.SymCrypt
         private const int PrivateKeyFormat = 2;
         private const int PublicKeyFormat = 3;
         private static readonly Lazy<NativeApi> s_api = new Lazy<NativeApi>(() => new NativeApi());
+        private static readonly Lazy<NativeModule> s_module = new Lazy<NativeModule>(() => new NativeModule());
         /// <summary>Signs the complete data with an empty context and returns a raw ML-DSA signature.</summary>
         /// <param name="key">The original provider's ML-DSA-44, -65, or -87 private key.</param>
         /// <param name="expectedPublicKey">The matching raw public key.</param>
@@ -106,7 +107,7 @@ namespace Microsoft.IdentityModel.SymCrypt
             }
         }
 
-        private static SymCryptException Failure(SymCryptFailureStage stage, Exception cause = null, uint? nativeError = null) =>
+        internal static SymCryptException Failure(SymCryptFailureStage stage, Exception cause = null, uint? nativeError = null) =>
             new SymCryptException(stage, cause, nativeError, (cause as Win32Exception)?.NativeErrorCode);
 
         private static string GetRuntimeIdentifier(bool windows, bool linux, string architecture)
@@ -145,7 +146,7 @@ namespace Microsoft.IdentityModel.SymCrypt
             _ => throw new ArgumentException("Unsupported ML-DSA parameter set.", nameof(algorithm))
         };
 
-        private static void Check(uint error, SymCryptFailureStage operation)
+        internal static void Check(uint error, SymCryptFailureStage operation)
         {
             if (error != 0)
             {
@@ -182,6 +183,34 @@ namespace Microsoft.IdentityModel.SymCrypt
             internal readonly NativeSignData Sign;
 
             internal NativeApi()
+            {
+                NativeModule module = s_module.Value;
+                _allocate = module.Bind<AllocateKey>("SymCryptMlDsakeyAllocate");
+                _free = module.Bind<FreeKey>("SymCryptMlDsakeyFree");
+                SetValue = module.Bind<ImportKey>("SymCryptMlDsakeySetValue");
+                GetValue = module.Bind<ExportKey>("SymCryptMlDsakeyGetValue");
+                Sign = module.Bind<NativeSignData>("SymCryptMlDsaSign");
+            }
+
+            internal SafeMlDsaKey Allocate(int parameters)
+            {
+                IntPtr key = _allocate(parameters);
+                if (key == IntPtr.Zero)
+                {
+                    throw new OutOfMemoryException("SymCrypt could not allocate an ML-DSA key.");
+                }
+                return new SafeMlDsaKey(key, _free);
+            }
+        }
+
+        internal static T Bind<T>(string name) where T : Delegate => s_module.Value.Bind<T>(name);
+
+        private sealed class NativeModule
+        {
+            private readonly IntPtr _module;
+            private readonly bool _windows;
+
+            internal NativeModule()
             {
                 string rid = GetCurrentRuntimeIdentifier(out bool windows);
                 string fileName = windows ? "symcrypt.dll" : "libsymcrypt.so";
@@ -268,42 +297,11 @@ namespace Microsoft.IdentityModel.SymCrypt
                 }
                 catch (Exception exception) { throw Failure(SymCryptFailureStage.NativeLoad, exception); }
 
-                T Bind<T>(string name) where T : Delegate
-                {
-                    try
-                    {
-                        IntPtr address;
-                        if (windows)
-                        {
-                            address = GetProcAddress(module, name);
-                        }
-                        else
-                        {
-#if NET8_0_OR_GREATER
-                            address = NativeLibrary.GetExport(module, name);
-#else
-                            address = Dlsym(module, name);
-#endif
-                        }
-                        if (address == IntPtr.Zero)
-                        {
-                            throw new EntryPointNotFoundException("The packaged SymCrypt asset does not export " + name + ".");
-                        }
-                        return Marshal.GetDelegateForFunctionPointer<T>(address);
-                    }
-                    catch (Exception exception) { throw Failure(SymCryptFailureStage.Abi, exception); }
-                }
-
+                _module = module;
+                _windows = windows;
                 try
                 {
                     Check(Bind<Initialize>("SymCryptModuleInitEx")(103, 13), SymCryptFailureStage.Abi);
-                    _allocate = Bind<AllocateKey>("SymCryptMlDsakeyAllocate");
-                    _free = Bind<FreeKey>("SymCryptMlDsakeyFree");
-                    SetValue = Bind<ImportKey>("SymCryptMlDsakeySetValue");
-                    GetValue = Bind<ExportKey>("SymCryptMlDsakeyGetValue");
-                    Sign = Bind<NativeSignData>("SymCryptMlDsaSign");
-                    // Successful modules deliberately remain loaded while delegates and keys can exist.
-                    // No caller key, data, or request history is retained by the Lazy instance.
                 }
                 catch
                 {
@@ -320,14 +318,30 @@ namespace Microsoft.IdentityModel.SymCrypt
                 }
             }
 
-            internal SafeMlDsaKey Allocate(int parameters)
+            internal T Bind<T>(string name) where T : Delegate
             {
-                IntPtr key = _allocate(parameters);
-                if (key == IntPtr.Zero)
+                try
                 {
-                    throw new OutOfMemoryException("SymCrypt could not allocate an ML-DSA key.");
+                    IntPtr address;
+                    if (_windows)
+                    {
+                        address = GetProcAddress(_module, name);
+                    }
+                    else
+                    {
+#if NET8_0_OR_GREATER
+                        address = NativeLibrary.GetExport(_module, name);
+#else
+                        address = Dlsym(_module, name);
+#endif
+                    }
+                    if (address == IntPtr.Zero)
+                    {
+                        throw new EntryPointNotFoundException("The packaged SymCrypt asset does not export " + name + ".");
+                    }
+                    return Marshal.GetDelegateForFunctionPointer<T>(address);
                 }
-                return new SafeMlDsaKey(key, _free);
+                catch (Exception exception) { throw Failure(SymCryptFailureStage.Abi, exception); }
             }
 
             private static string FindAsset(string directory, string rid, string fileName)

@@ -2,7 +2,8 @@
   <Import Project="..\..\build\common.props" />
   <PropertyGroup>
     <TargetFrameworks>net472;netstandard2.0;net8.0;net10.0</TargetFrameworks>
-    <Description>Explicit pure ML-DSA signing through SymCrypt. No token handling or backend selection.</Description>
+    <Description>Explicit ML-DSA and Composite ML-DSA key operations through SymCrypt. No token handling or backend selection.</Description>
+    <IsPackable Condition="'$(SkipSymCryptPack)' == 'true'">false</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <!-- AOT is not claimed until an invoking native consumer has been qualified. -->
@@ -11,7 +12,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="$(MicrosoftBclCryptographyVersion)" />
     <PackageReference Include="Microsoft.SymCrypt" Version="$(ApprovedSymCryptVersion)" Condition="'$(ApprovedSymCryptVersion)' != ''" />
-    <AdditionalFiles Include="PublicAPI.Shipped.txt;PublicAPI.Unshipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt;PublicAPI.Unshipped.txt;InternalAPI.Unshipped.txt" />
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
   <!-- Local validation only. Production obtains runtime assets transitively from Microsoft.SymCrypt. -->

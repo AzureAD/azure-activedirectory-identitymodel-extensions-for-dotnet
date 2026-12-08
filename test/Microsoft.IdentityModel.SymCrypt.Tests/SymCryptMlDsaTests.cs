@@ -25,6 +25,7 @@ namespace Microsoft.IdentityModel.SymCrypt.Tests
         [InlineData(44)]
         [InlineData(65)]
         [InlineData(87)]
+        [Trait("SymCryptNative", "true")]
         public void SeedOriginAndExpandedOnlyKeysCrossVerify(int bits)
         {
             // Arrange. Required native tests deliberately fail, rather than silently skip.
@@ -79,6 +80,7 @@ namespace Microsoft.IdentityModel.SymCrypt.Tests
         }
 
         [Fact]
+        [Trait("SymCryptNative", "true")]
         public void ExportFailurePreservesCauseAndBorrowedKey()
         {
             using (var key = new DeniedKey())
@@ -98,6 +100,7 @@ namespace Microsoft.IdentityModel.SymCrypt.Tests
         [InlineData(44)]
         [InlineData(65)]
         [InlineData(87)]
+        [Trait("SymCryptNative", "true")]
         public void CngNonexportablePolicyIsPreserved(int bits)
         {
             var parameters = new CngKeyCreationParameters { ExportPolicy = CngExportPolicies.None };
@@ -122,6 +125,7 @@ namespace Microsoft.IdentityModel.SymCrypt.Tests
 #endif
 
         [Fact]
+        [Trait("SymCryptNative", "true")]
         public void MismatchedAndDisposedKeysFailWithoutReplacingCredential()
         {
             using (MLDsa key = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44))
@@ -141,6 +145,7 @@ namespace Microsoft.IdentityModel.SymCrypt.Tests
         [InlineData(44)]
         [InlineData(65)]
         [InlineData(87)]
+        [Trait("SymCryptNative", "true")]
         public void ConcurrentCallsHaveIndependentHandles(int bits)
         {
             Parallel.For(0, 16, _ =>
@@ -191,6 +196,7 @@ namespace Microsoft.IdentityModel.SymCrypt.Tests
         [InlineData("import")]
         [InlineData("signing")]
         [InlineData("export")]
+        [Trait("SymCryptNative", "true")]
         public void NativeFailuresClearExpandedBytesAndReleaseAllocatedHandles(string failure)
         {
             using (MLDsa generated = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44))
@@ -247,6 +253,7 @@ namespace Microsoft.IdentityModel.SymCrypt.Tests
         }
 
         [Fact]
+        [Trait("SymCryptNative", "true")]
         public void PartiallyWrittenExportBufferIsClearedWhenProviderThrows()
         {
             using (MLDsa warmup = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44))
