@@ -13,6 +13,12 @@ internal static class ExpandedFixtureProbe
 {
     internal static int VerifyChild(string childAssembly)
     {
+        if (!MLDsa.IsSupported)
+        {
+            Console.WriteLine("expanded-fixture-interop=SKIP; parent runtime does not support .NET ML-DSA");
+            return 0;
+        }
+
         foreach (MLDsaAlgorithm algorithm in new[] { MLDsaAlgorithm.MLDsa44, MLDsaAlgorithm.MLDsa65, MLDsaAlgorithm.MLDsa87 })
             using (MLDsa original = MLDsa.GenerateKey(algorithm))
             using (var child = Process.Start(new ProcessStartInfo("dotnet", "\"" + childAssembly + "\" expanded-fixture")
