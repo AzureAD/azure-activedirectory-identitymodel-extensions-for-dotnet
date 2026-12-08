@@ -19,10 +19,8 @@ namespace Microsoft.IdentityModel.SymCrypt
         NativeLoad,
         /// <summary>The native exports or API version are incompatible.</summary>
         Abi,
-        /// <summary>The original provider could not export the expanded private key.</summary>
-        Export,
-        /// <summary>Allocation, import, or public-key matching failed.</summary>
-        KeyImport,
+        /// <summary>Native key import failed.</summary>
+        KeyImport = 6,
         /// <summary>Native signing failed.</summary>
         Signing,
         /// <summary>Native key generation failed.</summary>

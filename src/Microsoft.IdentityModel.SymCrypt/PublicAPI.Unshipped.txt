@@ -7,7 +7,6 @@ Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
 Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Abi = 4 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
 Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Architecture = 1 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
 Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.AssetMissing = 2 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
-Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Export = 5 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
 Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.KeyImport = 6 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
 Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.NativeLoad = 3 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
 Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Platform = 0 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
@@ -15,8 +14,6 @@ Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Signing = 7 -> Microsoft.I
 Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.KeyGeneration = 8 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
 Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.PublicKeyExport = 9 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
 Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Verification = 10 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
-Microsoft.IdentityModel.SymCrypt.SymCryptMlDsa
-static Microsoft.IdentityModel.SymCrypt.SymCryptMlDsa.SignData(System.Security.Cryptography.MLDsa key, byte[] expectedPublicKey, byte[] data) -> byte[]
 Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm
 Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm.MlDsa44 = 0 -> Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm
 Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm.MlDsa65 = 1 -> Microsoft.IdentityModel.SymCrypt.SymCryptSignatureAlgorithm

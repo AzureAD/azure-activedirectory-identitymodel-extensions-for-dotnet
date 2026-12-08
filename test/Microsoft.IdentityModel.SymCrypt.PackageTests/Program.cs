@@ -41,7 +41,7 @@ internal static class Program
             if (mode == "expanded-fixture")
             {
                 int result = ExpandedFixtureProbe.SignFromPipe();
-                Console.Error.WriteLine("managedTarget=" + typeof(SymCryptMlDsa).Assembly.GetCustomAttribute<TargetFrameworkAttribute>().FrameworkName);
+                Console.Error.WriteLine("managedTarget=" + typeof(SymCryptSigningKey).Assembly.GetCustomAttribute<TargetFrameworkAttribute>().FrameworkName);
                 Console.Error.WriteLine("nativePath=" + NativePath());
                 return result;
             }
@@ -54,54 +54,62 @@ internal static class Program
                     .Where(property => property.PropertyType == typeof(MLDsaAlgorithm)).Select(property => property.Name)));
                 return 0;
             }
-            Assembly assembly = typeof(SymCryptMlDsa).Assembly;
+            Assembly assembly = typeof(SymCryptSigningKey).Assembly;
             Console.WriteLine("managedVersion=" + assembly.GetName().Version);
             Console.WriteLine("managedTarget=" + assembly.GetCustomAttribute<TargetFrameworkAttribute>().FrameworkName);
             Console.WriteLine("nativeProbes=" + AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES"));
             if (NativePath() is not null) throw new Exception("Native module loaded before explicit signing.");
             if (mode == "lazy") return 0;
-            using (MLDsa key = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44))
+            if (mode != "sign")
             {
-                byte[] publicKey = key.ExportMLDsaPublicKey();
-                if (mode != "sign")
+                SymCryptException first = null;
+                for (int i = 0; i < 2; i++)
                 {
-                    SymCryptException first = null;
-                    for (int i = 0; i < 2; i++)
+                    try { using var key = SymCryptSigningKey.Generate(SymCryptSignatureAlgorithm.MlDsa44); }
+                    catch (SymCryptException failure)
                     {
-                        try { SymCryptMlDsa.SignData(key, publicKey, Array.Empty<byte>()); }
-                        catch (SymCryptException failure)
-                        {
-                            if (failure.Stage.ToString() != mode) throw;
-                            if (first is not null && !ReferenceEquals(first, failure))
-                                throw new Exception("Failed module initialization was not retained.");
-                            first = failure;
-                        }
-
+                        if (failure.Stage.ToString() != mode) throw;
+                        if (first is not null && !ReferenceEquals(first, failure))
+                            throw new Exception("Failed module initialization was not retained.");
+                        first = failure;
                     }
-                    if (first is null) throw new Exception("Expected native initialization failure.");
-                    if (NativePath() is not null) throw new Exception("Failed initialization retained a native module.");
-                    Console.WriteLine("failureStage=" + first.Stage);
-                    Console.WriteLine("osError=" + first.OsErrorCode);
-                    return 0;
                 }
-                foreach (MLDsaAlgorithm algorithm in new[] { MLDsaAlgorithm.MLDsa44, MLDsaAlgorithm.MLDsa65, MLDsaAlgorithm.MLDsa87 })
-                    using (MLDsa signingKey = MLDsa.GenerateKey(algorithm))
-                    using (MLDsa verifier = MLDsa.ImportMLDsaPublicKey(algorithm, signingKey.ExportMLDsaPublicKey()))
-                    {
-                        byte[] data = new byte[] { 1, 2, 3 };
-                        for (int i = 0; i < 3; i++)
-                        {
-                            byte[] signature = SymCryptMlDsa.SignData(signingKey, signingKey.ExportMLDsaPublicKey(), data);
-                            if (!verifier.VerifyData(data, signature)) throw new Exception("Independent verification failed.");
-                        }
-                        Console.WriteLine(algorithm.Name + "=PASS");
-                    }
-                string path = NativePath() ?? throw new Exception("No loaded SymCrypt module.");
-                Console.WriteLine("nativePath=" + path);
-                using (SHA256 sha = SHA256.Create())
-                using (Stream stream = File.OpenRead(path))
-                    Console.WriteLine("nativeSha256=" + BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", ""));
+                if (first is null) throw new Exception("Expected native initialization failure.");
+                if (NativePath() is not null) throw new Exception("Failed initialization retained a native module.");
+                Console.WriteLine("failureStage=" + first.Stage);
+                Console.WriteLine("osError=" + first.OsErrorCode);
+                return 0;
             }
+
+            foreach (SymCryptSignatureAlgorithm algorithm in Enum.GetValues(typeof(SymCryptSignatureAlgorithm)))
+            {
+                using var signer = SymCryptSigningKey.Generate(algorithm);
+                byte[] publicKey = signer.ExportPublicKey();
+                using var verifier = SymCryptSigningKey.ImportPublicKey(algorithm, publicKey);
+                MLDsaAlgorithm bclAlgorithm = algorithm switch
+                {
+                    SymCryptSignatureAlgorithm.MlDsa44 => MLDsaAlgorithm.MLDsa44,
+                    SymCryptSignatureAlgorithm.MlDsa65 => MLDsaAlgorithm.MLDsa65,
+                    SymCryptSignatureAlgorithm.MlDsa87 => MLDsaAlgorithm.MLDsa87,
+                    _ => null
+                };
+                using var independentVerifier = bclAlgorithm is not null && MLDsa.IsSupported
+                    ? MLDsa.ImportMLDsaPublicKey(bclAlgorithm, publicKey) : null;
+                byte[] data = { 1, 2, 3 };
+                for (int i = 0; i < 3; i++)
+                {
+                    byte[] signature = signer.SignData(data);
+                    if (!verifier.VerifyData(data, signature) ||
+                        (independentVerifier is not null && !independentVerifier.VerifyData(data, signature)))
+                        throw new Exception("Signature verification failed.");
+                }
+                Console.WriteLine((bclAlgorithm?.Name ?? algorithm.ToString()) + "=PASS");
+            }
+            string path = NativePath() ?? throw new Exception("No loaded SymCrypt module.");
+            Console.WriteLine("nativePath=" + path);
+            using (SHA256 sha = SHA256.Create())
+            using (Stream stream = File.OpenRead(path))
+                Console.WriteLine("nativeSha256=" + BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", ""));
             return 0;
         }
         catch (Exception failure)

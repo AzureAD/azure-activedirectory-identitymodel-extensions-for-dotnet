@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="..\..\build\commonTest.props" />
+  <Import Project="..\..\build\dependencies.props" />
   <PropertyGroup>
     <TargetFrameworks>net472;net8.0;net10.0</TargetFrameworks>
     <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
@@ -7,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Update="xunit.runner.visualstudio" Version="3.0.0" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="$(MicrosoftBclCryptographyVersion)" />
     <ProjectReference Include="..\..\src\Microsoft.IdentityModel.SymCrypt\Microsoft.IdentityModel.SymCrypt.csproj" />
     <None Include="$(SymCryptValidationAssets)\runtimes\**\*" Condition="'$(SymCryptValidationAssets)' != ''"
           Link="runtimes\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

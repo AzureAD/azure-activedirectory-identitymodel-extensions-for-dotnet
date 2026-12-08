@@ -27,11 +27,9 @@ namespace Microsoft.IdentityModel.SymCrypt
     }
 
     /// <summary>Owns a native ML-DSA or Composite ML-DSA key. Operations use an empty context.</summary>
-    public sealed class SymCryptSigningKey : IDisposable
+    public sealed partial class SymCryptSigningKey : IDisposable
     {
         private const uint SignatureVerificationFailure = 0x8010;
-        private static readonly NativeFunctions s_pure = new NativeFunctions("SymCryptMlDsa");
-        private static readonly NativeFunctions s_composite = new NativeFunctions("SymCryptCompositeMlDsa");
 
         private readonly NativeFunctions _functions;
         private readonly int _parameters;
@@ -78,7 +76,7 @@ namespace Microsoft.IdentityModel.SymCrypt
             var key = new SymCryptSigningKey(algorithm, hasPrivateKey: true);
             try
             {
-                SymCryptMlDsa.Check(key._functions.Generate.Value(key._handle, 0), SymCryptFailureStage.KeyGeneration);
+                SymCryptNativeModule.Check(key._functions.Generate.Value(key._handle, 0), SymCryptFailureStage.KeyGeneration);
                 return key;
             }
             catch
@@ -109,7 +107,7 @@ namespace Microsoft.IdentityModel.SymCrypt
                 if ((UIntPtr)value.Length != key.GetKeySize(format, SymCryptFailureStage.KeyImport))
                     throw new ArgumentException("The raw key length does not match the parameter set and format.", parameterName);
 
-                SymCryptMlDsa.Check(key._functions.Import.Value(value, (UIntPtr)value.Length, format, 0, key._handle), SymCryptFailureStage.KeyImport);
+                SymCryptNativeModule.Check(key._functions.Import.Value(value, (UIntPtr)value.Length, format, 0, key._handle), SymCryptFailureStage.KeyImport);
                 return key;
             }
             catch
@@ -124,7 +122,7 @@ namespace Microsoft.IdentityModel.SymCrypt
         {
             ThrowIfDisposed();
             var result = new byte[checked((int)GetKeySize(PublicKeyFormat, SymCryptFailureStage.PublicKeyExport).ToUInt64())];
-            SymCryptMlDsa.Check(_functions.Export.Value(_handle, result, (UIntPtr)result.Length, PublicKeyFormat, 0), SymCryptFailureStage.PublicKeyExport);
+            SymCryptNativeModule.Check(_functions.Export.Value(_handle, result, (UIntPtr)result.Length, PublicKeyFormat, 0), SymCryptFailureStage.PublicKeyExport);
             return result;
         }
 
@@ -140,16 +138,16 @@ namespace Microsoft.IdentityModel.SymCrypt
             var result = new byte[checked((int)GetSignatureSize(SymCryptFailureStage.Signing).ToUInt64())];
             if (IsComposite)
             {
-                SymCryptMlDsa.Check(s_compositeSign.Value(_handle, data, (UIntPtr)data.Length, IntPtr.Zero, UIntPtr.Zero, 0,
+                SymCryptNativeModule.Check(s_compositeSign.Value(_handle, data, (UIntPtr)data.Length, IntPtr.Zero, UIntPtr.Zero, 0,
                     result, (UIntPtr)result.Length, out UIntPtr written), SymCryptFailureStage.Signing);
                 if (written == UIntPtr.Zero || written.ToUInt64() > (ulong)result.Length)
-                    throw SymCryptMlDsa.Failure(SymCryptFailureStage.Signing);
+                    throw SymCryptNativeModule.Failure(SymCryptFailureStage.Signing);
 
                 Array.Resize(ref result, (int)written.ToUInt64());
             }
             else
             {
-                SymCryptMlDsa.Check(s_pureSign.Value(_handle, data, (UIntPtr)data.Length, IntPtr.Zero, UIntPtr.Zero, 0,
+                SymCryptNativeModule.Check(s_pureSign.Value(_handle, data, (UIntPtr)data.Length, IntPtr.Zero, UIntPtr.Zero, 0,
                     result, (UIntPtr)result.Length), SymCryptFailureStage.Signing);
             }
 
@@ -178,7 +176,7 @@ namespace Microsoft.IdentityModel.SymCrypt
             if (result == SignatureVerificationFailure)
                 return false;
 
-            SymCryptMlDsa.Check(result, SymCryptFailureStage.Verification);
+            SymCryptNativeModule.Check(result, SymCryptFailureStage.Verification);
             return true;
         }
 
@@ -193,32 +191,31 @@ namespace Microsoft.IdentityModel.SymCrypt
 
         private UIntPtr GetKeySize(int format, SymCryptFailureStage stage)
         {
-            SymCryptMlDsa.Check(_functions.KeySize.Value(_parameters, format, out UIntPtr size), stage);
+            SymCryptNativeModule.Check(_functions.KeySize.Value(_parameters, format, out UIntPtr size), stage);
             return size;
         }
 
         private UIntPtr GetSignatureSize(SymCryptFailureStage stage)
         {
-            SymCryptMlDsa.Check(_functions.SignatureSize.Value(_parameters, out UIntPtr size), stage);
+            SymCryptNativeModule.Check(_functions.SignatureSize.Value(_parameters, out UIntPtr size), stage);
             return size;
         }
 
-        private static Lazy<T> Bind<T>(string name) where T : Delegate => new Lazy<T>(() => SymCryptMlDsa.Bind<T>(name));
-        private static readonly Lazy<PureSign> s_pureSign = Bind<PureSign>("SymCryptMlDsaSign");
-        private static readonly Lazy<CompositeSign> s_compositeSign = Bind<CompositeSign>("SymCryptCompositeMlDsaSign");
+        private static Lazy<T> Bind<T>(string name) where T : Delegate => new Lazy<T>(() => SymCryptNativeModule.Bind<T>(name));
 
         private sealed class NativeFunctions
         {
-            internal NativeFunctions(string prefix)
+            internal NativeFunctions(string allocate, string free, string generate, string import,
+                string export, string keySize, string signatureSize, string verify)
             {
-                Allocate = Bind<AllocateKey>(prefix + "keyAllocate");
-                Free = Bind<ReleaseKey>(prefix + "keyFree");
-                Generate = Bind<GenerateKey>(prefix + "keyGenerate");
-                Import = Bind<ImportKey>(prefix + "keySetValue");
-                Export = Bind<ExportKey>(prefix + "keyGetValue");
-                KeySize = Bind<GetKeyFormatSize>(prefix + "SizeofKeyFormatFromParams");
-                SignatureSize = Bind<GetNativeSignatureSize>(prefix + "SizeofSignatureFromParams");
-                Verify = Bind<VerifySignature>(prefix + "Verify");
+                Allocate = Bind<AllocateKey>(allocate);
+                Free = Bind<ReleaseKey>(free);
+                Generate = Bind<GenerateKey>(generate);
+                Import = Bind<ImportKey>(import);
+                Export = Bind<ExportKey>(export);
+                KeySize = Bind<GetKeyFormatSize>(keySize);
+                SignatureSize = Bind<GetNativeSignatureSize>(signatureSize);
+                Verify = Bind<VerifySignature>(verify);
             }
 
             internal readonly Lazy<AllocateKey> Allocate;
@@ -258,12 +255,6 @@ namespace Microsoft.IdentityModel.SymCrypt
         private delegate uint GetKeyFormatSize(int parameters, int format, out UIntPtr size);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate uint GetNativeSignatureSize(int parameters, out UIntPtr size);
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate uint PureSign(KeyHandle key, [In] byte[] data, UIntPtr size, IntPtr context, UIntPtr contextSize,
-            uint flags, [Out] byte[] signature, UIntPtr signatureSize);
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate uint CompositeSign(KeyHandle key, [In] byte[] data, UIntPtr size, IntPtr context, UIntPtr contextSize,
-            uint flags, [Out] byte[] signature, UIntPtr signatureSize, out UIntPtr written);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate uint VerifySignature(KeyHandle key, [In] byte[] data, UIntPtr size, IntPtr context, UIntPtr contextSize,
             [In] byte[] signature, UIntPtr signatureSize, uint flags);

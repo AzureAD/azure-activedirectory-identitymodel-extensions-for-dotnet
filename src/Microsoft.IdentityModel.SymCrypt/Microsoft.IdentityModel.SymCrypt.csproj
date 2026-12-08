@@ -10,7 +10,6 @@
     <IsAotCompatible>false</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="$(MicrosoftBclCryptographyVersion)" />
     <PackageReference Include="Microsoft.SymCrypt" Version="$(ApprovedSymCryptVersion)" Condition="'$(ApprovedSymCryptVersion)' != ''" />
     <AdditionalFiles Include="PublicAPI.Shipped.txt;PublicAPI.Unshipped.txt;InternalAPI.Unshipped.txt" />
     <None Include="README.md" Pack="true" PackagePath="\" />

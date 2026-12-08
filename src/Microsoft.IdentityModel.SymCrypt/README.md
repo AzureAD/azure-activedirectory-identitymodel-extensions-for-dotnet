@@ -19,17 +19,9 @@ SymCrypt Composite ML-DSA bytes; the caller is responsible for clearing that
 buffer. Operations use an empty context and return raw signatures. Composite
 signatures can vary in length; only the bytes written by SymCrypt are returned.
 
-The existing BCL-key overload supports pure ML-DSA:
-
-```csharp
-byte[] signature = SymCryptMlDsa.SignData(key, expectedRawPublicKey, data);
-```
-
-ML-DSA-44, -65, and -87 use the full input, empty context, and raw signatures.
-The original provider must permit expanded-private-key export. No seed is required
-and export policy is never weakened. Inputs are borrowed, not retained or disposed;
-do not mutate arrays or dispose the key concurrently with the call.
-Temporary expanded key bytes are pinned and cleared on every path.
+The package does not require a .NET `MLDsa` instance or perform certificate/PFX
+loading. When signing with imported certificate key material, callers must verify
+that the imported key's public key matches the certificate.
 
 `SymCryptException` reports `Stage`, optional `NativeErrorCode` and `OsErrorCode`,
 and the original `InnerException`. Its own message contains no provider text.

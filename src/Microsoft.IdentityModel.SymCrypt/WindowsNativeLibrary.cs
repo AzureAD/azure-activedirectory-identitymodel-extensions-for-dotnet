@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 
 namespace Microsoft.IdentityModel.SymCrypt
 {
-    public static partial class SymCryptMlDsa
+    internal static partial class SymCryptNativeModule
     {
         private static class WindowsNativeLibrary
         {
