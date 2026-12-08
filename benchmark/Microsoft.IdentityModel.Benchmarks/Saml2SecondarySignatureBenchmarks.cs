@@ -19,7 +19,8 @@ namespace Microsoft.IdentityModel.Benchmarks
     public class Saml2SecondarySignatureBenchmarks
     {
         private RSA _primaryRsa;
-        private RSA _secondaryRsa;
+        private ECDsa _secondaryEcdsa;
+        private ECDsa _secondaryVerificationEcdsa;
         private Saml2SecurityTokenHandler _handler;
         private SecurityTokenDescriptor _descriptor;
         private TokenValidationParameters _classic;
@@ -34,11 +35,12 @@ namespace Microsoft.IdentityModel.Benchmarks
         public async Task Setup()
         {
             _primaryRsa = RSA.Create(2048);
-            _secondaryRsa = RSA.Create(2048);
+            _secondaryEcdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            _secondaryVerificationEcdsa = ECDsa.Create(_secondaryEcdsa.ExportParameters(false));
             var primary = new SigningCredentials(new RsaSecurityKey(_primaryRsa) { KeyId = "primary" }, SecurityAlgorithms.RsaSha256Signature);
-            var secondary = new SigningCredentials(new RsaSecurityKey(_secondaryRsa) { KeyId = "secondary" }, SecurityAlgorithms.RsaSha256Signature);
+            var secondary = new SigningCredentials(new ECDsaSecurityKey(_secondaryEcdsa) { KeyId = "secondary" }, SecurityAlgorithms.EcdsaSha256Signature);
             var primaryVerification = new RsaSecurityKey(_primaryRsa.ExportParameters(false)) { KeyId = primary.Key.KeyId };
-            var secondaryVerification = new RsaSecurityKey(_secondaryRsa.ExportParameters(false)) { KeyId = secondary.Key.KeyId };
+            var secondaryVerification = new ECDsaSecurityKey(_secondaryVerificationEcdsa) { KeyId = secondary.Key.KeyId };
             _handler = new Saml2SecurityTokenHandler();
             _descriptor = new SecurityTokenDescriptor
             {
@@ -87,18 +89,23 @@ namespace Microsoft.IdentityModel.Benchmarks
             _resultBased.ValidAlgorithms.Add(primary.Algorithm);
             _resultBased.SigningKeys.Add(primaryVerification);
             _token = Create();
-            if (!(await _handler.ValidateTokenAsync(_token, _classic).ConfigureAwait(false)).IsValid
-                || !(await ((IResultBasedValidation)_handler).ValidateTokenAsync(_token, _resultBased, _callContext).ConfigureAwait(false)).Succeeded)
+            var classic = await _handler.ValidateTokenAsync(_token, _classic).ConfigureAwait(false);
+            var resultBased = await ((IResultBasedValidation)_handler).ValidateTokenAsync(_token, _resultBased, _callContext).ConfigureAwait(false);
+            if (!classic.IsValid || !resultBased.Succeeded
+                || !ReferenceEquals(classic.SecurityToken.SigningKey, primaryVerification)
+                || !ReferenceEquals(resultBased.Result.SecurityToken.SigningKey, primaryVerification)
+                || !ReferenceEquals(classic.SecurityToken.SecondarySigningKey, DualSignature ? secondaryVerification : null)
+                || !ReferenceEquals(resultBased.Result.SecurityToken.SecondarySigningKey, DualSignature ? secondaryVerification : null))
                 throw new InvalidOperationException("Benchmark setup did not produce a valid SAML2 token.");
         }
 
         [Benchmark]
         public string Create() => _handler.WriteToken(_handler.CreateToken(_descriptor));
 
-        [Benchmark]
+        [Benchmark(Description = "Full token validation (classic)")]
         public Task<TokenValidationResult> ValidateClassic() => _handler.ValidateTokenAsync(_token, _classic);
 
-        [Benchmark]
+        [Benchmark(Description = "Full token validation (result-based)")]
         public async Task<bool> ValidateResultBased() =>
             (await ((IResultBasedValidation)_handler)
                 .ValidateTokenAsync(_token, _resultBased, _callContext, CancellationToken.None).ConfigureAwait(false)).Succeeded;
@@ -107,7 +114,8 @@ namespace Microsoft.IdentityModel.Benchmarks
         public void Cleanup()
         {
             _primaryRsa.Dispose();
-            _secondaryRsa.Dispose();
+            _secondaryEcdsa.Dispose();
+            _secondaryVerificationEcdsa.Dispose();
         }
     }
 }

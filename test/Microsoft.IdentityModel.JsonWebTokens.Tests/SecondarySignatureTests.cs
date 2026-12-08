@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -246,6 +247,34 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             Assert.DoesNotContain(SecondaryCredentials.Key, replacement.SigningKeys);
             Assert.Equal(2, original.SigningKeys.Count);
             Assert.Equal(2, replacement.SigningKeys.Count);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task CandidateCryptoFailure_TriesRemainingMetadataKeys(bool providerFailure)
+        {
+            // Arrange
+            using var undersizedRsa = RSA.Create();
+            undersizedRsa.KeySize = 512;
+            SecurityKey secondaryKey = providerFailure
+                ? new RsaSecurityKey(KeyingMaterial.RsaParameters_2048) { KeyId = SecondaryCredentials.Key.KeyId }
+                : SecondaryCredentials.Key;
+            SecurityKey failingKey = providerFailure
+                ? new RsaSecurityKey(undersizedRsa) { KeyId = secondaryKey.KeyId }
+                : new SymmetricSecurityKey(new byte[16]) { KeyId = secondaryKey.KeyId };
+            failingKey.CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false };
+            string algorithm = providerFailure ? SecurityAlgorithms.RsaSha256 : SecondaryCredentials.Algorithm;
+            var descriptor = Descriptor();
+            descriptor.SecondarySigningCredentials = new SigningCredentials(secondaryKey, algorithm);
+            string token = new JsonWebTokenHandler().CreateToken(descriptor);
+            var policy = new SecondarySignatureValidationParameters { RequireSignature = true };
+            policy.ValidAlgorithms.Add(algorithm);
+
+            // Act / Assert
+            await AssertValidation(token, true, policy, secondaryKeys: [failingKey, secondaryKey],
+                assertValidatedToken: validated => Assert.Same(secondaryKey, validated.SecondarySigningKey));
+            await AssertValidation(token, false, policy, secondaryKeys: [failingKey]);
         }
 
         [Theory]

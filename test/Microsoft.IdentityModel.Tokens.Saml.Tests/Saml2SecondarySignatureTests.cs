@@ -195,6 +195,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             var configuration = serializer.ReadMetadata(reader);
             var secondaryKey = Assert.IsType<X509SecurityKey>(Assert.Single(configuration.SigningKeys));
             using var publicCertificate = secondaryKey.Certificate;
+            Assert.False(publicCertificate.HasPrivateKey);
             secondaryKey.CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false };
             var policy = new SecondarySignatureValidationParameters();
             fixture.Configuration = configuration;
@@ -202,9 +203,40 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
 
             // Act / Assert
             await fixture.AssertValidation(fixture.Create(), !expired, policy, timeProvider: new MockTimeProvider(now),
-                exceptionType: typeof(SecurityTokenInvalidSigningKeyException));
+                exceptionType: typeof(SecurityTokenInvalidSigningKeyException),
+                assertValidatedToken: validated => Assert.Same(secondaryKey, validated.SecondarySigningKey), validateReader: true);
         }
 #endif
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task CandidateCryptoFailure_TriesRemainingMetadataKeys(bool providerFailure)
+        {
+            // Arrange
+            using var fixture = new Fixture();
+            using var undersizedRsa = CreateRsa();
+            undersizedRsa.KeySize = 512;
+            SecurityKey secondaryKey = providerFailure ? fixture.SecondaryKey : new SymmetricSecurityKey(new byte[32]) { KeyId = "secondary" };
+            SecurityKey failingKey = providerFailure
+                ? new RsaSecurityKey(undersizedRsa) { KeyId = secondaryKey.KeyId }
+                : new SymmetricSecurityKey(new byte[16]) { KeyId = secondaryKey.KeyId };
+            failingKey.CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false };
+            string algorithm = providerFailure ? Algorithm : SecurityAlgorithms.HmacSha256Signature;
+            fixture.Descriptor.SecondarySigningCredentials = new SigningCredentials(secondaryKey, algorithm);
+            fixture.Configuration.SigningKeys.Remove(fixture.SecondaryKey);
+            fixture.Configuration.SigningKeys.Add(failingKey);
+            fixture.Configuration.SigningKeys.Add(secondaryKey);
+            var policy = new SecondarySignatureValidationParameters { RequireSignature = true };
+            policy.ValidAlgorithms.Add(algorithm);
+            string token = fixture.Create();
+
+            // Act / Assert
+            await fixture.AssertValidation(token, true, policy,
+                assertValidatedToken: validated => Assert.Same(secondaryKey, validated.SecondarySigningKey), validateReader: true);
+            fixture.Configuration.SigningKeys.Remove(secondaryKey);
+            await fixture.AssertValidation(token, false, policy, validateReader: true);
+        }
 
         [Theory]
         [InlineData("accept")]
@@ -1251,7 +1283,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
 
             internal async Task AssertValidation(string token, bool expected, SecondarySignatureValidationParameters policy,
                 TimeProvider timeProvider = null, Type exceptionType = null, string innerMessage = null, TimeSpan? clockSkew = null,
-                Action<SecurityToken> assertValidatedToken = null)
+                Action<SecurityToken> assertValidatedToken = null, bool validateReader = false)
             {
                 var classicParameters = Parameters(policy);
                 var resultParameters = ResultParameters(policy);
@@ -1271,6 +1303,19 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                     assertValidatedToken?.Invoke(classic.SecurityToken);
                     assertValidatedToken?.Invoke(experimental.Result.SecurityToken);
                     assertValidatedToken?.Invoke(preread.Result.SecurityToken);
+                }
+
+                if (validateReader)
+                {
+                    using var reader = XmlReader.Create(new StringReader(token));
+                    if (expected)
+                    {
+                        Handler.ValidateToken(reader, classicParameters, out SecurityToken validated);
+                        assertValidatedToken?.Invoke(validated);
+                    }
+                    else
+                        Assert.Throws(exceptionType ?? typeof(SecurityTokenInvalidSignatureException),
+                            () => Handler.ValidateToken(reader, classicParameters, out _));
                 }
 
                 if (!expected && exceptionType != null)

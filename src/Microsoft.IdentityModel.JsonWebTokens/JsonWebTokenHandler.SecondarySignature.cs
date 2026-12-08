@@ -28,7 +28,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             if (descriptor.SigningCredentials is null || string.IsNullOrEmpty(credentials.Key.KeyId)
                 || credentials.Algorithm == SecurityAlgorithms.None)
                 throw LogHelper.LogExceptionMessage(new ArgumentException(
-                    "IDX14350: Secondary signing requires primary signing credentials, a secondary key ID and a signing algorithm.", nameof(descriptor)));
+                    LogMessages.IDX14350, nameof(descriptor)));
 
             var reader = new Utf8JsonReader(stream.GetBuffer().AsSpan(headerLength, (int)stream.Length - headerLength));
             reader.Read();
@@ -40,7 +40,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     || reader.ValueTextEquals(SecondarySignatureClaimNames.KeyId)
                     || reader.ValueTextEquals(SecondarySignatureClaimNames.Signature))
                     throw LogHelper.LogExceptionMessage(new ArgumentException(
-                        "IDX14351: Secondary signature claims are reserved when secondary signing is enabled.", nameof(descriptor)));
+                        LogMessages.IDX14351, nameof(descriptor)));
 
                 reader.Read();
                 reader.Skip();
@@ -77,7 +77,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 #if NET6_0_OR_GREATER
                 signature = ArrayPool<byte>.Shared.Rent(SupportedAlgorithms.GetMaxByteCount(credentials.Algorithm));
                 if (!JwtTokenUtilities.CreateSignature(signingInput.AsSpan(0, inputLength), signature, credentials, out int signatureLength))
-                    throw LogHelper.LogExceptionMessage(new CryptographicException("IDX14353: The secondary signature destination was too small."));
+                    throw LogHelper.LogExceptionMessage(new CryptographicException(LogMessages.IDX14353));
 #else
                 signature = JwtTokenUtilities.CreateEncodedSignature(signingInput, 0, inputLength, credentials);
                 int signatureLength = signature.Length;
@@ -136,7 +136,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
         private static SignatureValidationError SecondarySignatureError(string reason, Exception? exception = null) =>
             new SignatureValidationError(
-                new MessageDetail("IDX14352: Secondary signature validation failed: {0}", LogHelper.MarkAsNonPII(reason)),
+                new MessageDetail(LogMessages.IDX14352, LogHelper.MarkAsNonPII(reason)),
                 SignatureValidationFailure.ValidationFailed,
                 ValidationError.GetCurrentStackFrame(),
                 exception);
@@ -416,6 +416,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 }
 
                 ValidationError? policyError = null;
+                Exception? cryptoException = null;
                 bool matchingKeyFound = false;
                 foreach (SecurityKey key in configuration.SigningKeys)
                 {
@@ -451,29 +452,33 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                         {
                             provider = factory.CreateForVerifying(key, algorithm);
                         }
-                        catch
+                        catch (Exception exception) when (exception is ArgumentException or CryptographicException
+                            or NotSupportedException or InvalidOperationException)
                         {
                             CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
                                 TelemetryConstants.SignatureValidationErrors.SignatureProviderCreationFailed, token.Issuer, algorithm, key);
-                            throw;
+                            cryptoException = exception;
+                            continue;
                         }
 
                         if (provider is null)
                         {
                             CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
                                 TelemetryConstants.SignatureValidationErrors.SignatureProviderCreationFailed, token.Issuer, algorithm, key);
-                            return SecondarySignatureError("The secondary signature provider could not be created.");
+                            continue;
                         }
 
                         try
                         {
                             verified = provider.Verify(signingInput, 0, inputLength, signatureBytes, 0, signatureLength);
                         }
-                        catch
+                        catch (Exception exception) when (exception is ArgumentException or CryptographicException
+                            or NotSupportedException or InvalidOperationException)
                         {
                             CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
                                 TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed, token.Issuer, algorithm, key);
-                            throw;
+                            cryptoException = exception;
+                            continue;
                         }
 
                         if (!verified)
@@ -506,7 +511,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
                         TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound, token.Issuer, algorithm, null);
 
-                return policyError ?? SecondarySignatureError("No matching trusted key verified the secondary signature.");
+                return policyError ?? SecondarySignatureError("No matching trusted key verified the secondary signature.", cryptoException);
             }
             finally
             {

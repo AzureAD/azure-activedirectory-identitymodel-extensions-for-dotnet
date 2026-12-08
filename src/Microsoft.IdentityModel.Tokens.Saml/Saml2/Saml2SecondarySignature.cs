@@ -265,6 +265,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
                 byte[] descriptorBytes = Canonicalize(descriptor);
                 ValidationError policyError = null;
+                Exception cryptoException = null;
                 bool matchingKeyFound = false;
                 foreach (SecurityKey key in configuration.SigningKeys)
                 {
@@ -300,11 +301,13 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                         {
                             provider = factory.CreateForVerifying(key, algorithm);
                         }
-                        catch
+                        catch (Exception exception) when (exception is ArgumentException or CryptographicException
+                            or NotSupportedException or InvalidOperationException)
                         {
                             CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
                                 TelemetryConstants.SignatureValidationErrors.SignatureProviderCreationFailed, assertion.Issuer.Value, algorithm, key);
-                            throw;
+                            cryptoException = exception;
+                            continue;
                         }
 
                         if (provider is null)
@@ -318,11 +321,13 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                         {
                             verified = provider.Verify(descriptorBytes, signature);
                         }
-                        catch
+                        catch (Exception exception) when (exception is ArgumentException or CryptographicException
+                            or NotSupportedException or InvalidOperationException)
                         {
                             CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
                                 TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed, assertion.Issuer.Value, algorithm, key);
-                            throw;
+                            cryptoException = exception;
+                            continue;
                         }
 
                         if (!verified)
@@ -358,7 +363,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 if (policyError is not null)
                     return policyError;
 
-                throw Invalid();
+                throw new SecurityTokenInvalidSignatureException(LogMessages.IDX13960, cryptoException);
             }
             catch (Exception exception) when (exception is System.Xml.XmlException || exception is ArgumentException
                 || exception is FormatException || exception is CryptographicException
