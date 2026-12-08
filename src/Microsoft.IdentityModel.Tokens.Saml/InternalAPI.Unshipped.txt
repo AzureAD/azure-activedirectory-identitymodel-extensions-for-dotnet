@@ -1,0 +1,1 @@
+const Microsoft.IdentityModel.Tokens.Saml2.LogMessages.IDX13004 = "IDX13004: Unable to canonicalize the recorded SAML2 assertion XML." -> string
