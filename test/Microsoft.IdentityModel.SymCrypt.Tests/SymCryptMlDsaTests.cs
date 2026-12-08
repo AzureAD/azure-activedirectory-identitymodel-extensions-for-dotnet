@@ -39,25 +39,25 @@ namespace Microsoft.IdentityModel.SymCrypt.Tests
                     using (MLDsa verifier = MLDsa.ImportMLDsaPublicKey(Algorithm(bits), generated.ExportMLDsaPublicKey()))
                     {
                         foreach (MLDsa key in new[] { generated, seedless })
-                        foreach (byte[] data in new[] { Array.Empty<byte>(), new byte[] { 1, 2, 3 } })
-                        {
-                            byte[] publicKey = key.ExportMLDsaPublicKey();
-                            byte[] originalPublic = (byte[])publicKey.Clone();
-                            byte[] originalData = (byte[])data.Clone();
-                            // Act
-                            byte[] signature = SymCryptMlDsa.SignData(key, publicKey, data);
-                            // Assert: independent provider, ownership, context, wrong data/signature/key.
-                            Assert.Equal(key.Algorithm.SignatureSizeInBytes, signature.Length);
-                            Assert.True(verifier.VerifyData(data, signature));
-                            Assert.False(verifier.VerifyData(data, signature, new byte[] { 1 }));
-                            Assert.False(verifier.VerifyData(new byte[] { 9 }, signature));
-                            Assert.False(wrongKey.VerifyData(data, signature));
-                            Assert.Equal(originalPublic, publicKey);
-                            Assert.Equal(originalData, data);
-                            Assert.True(verifier.VerifyData(data, key.SignData(data)));
-                            signature[0] ^= 1;
-                            Assert.False(verifier.VerifyData(data, signature));
-                        }
+                            foreach (byte[] data in new[] { Array.Empty<byte>(), new byte[] { 1, 2, 3 } })
+                            {
+                                byte[] publicKey = key.ExportMLDsaPublicKey();
+                                byte[] originalPublic = (byte[])publicKey.Clone();
+                                byte[] originalData = (byte[])data.Clone();
+                                // Act
+                                byte[] signature = SymCryptMlDsa.SignData(key, publicKey, data);
+                                // Assert: independent provider, ownership, context, wrong data/signature/key.
+                                Assert.Equal(key.Algorithm.SignatureSizeInBytes, signature.Length);
+                                Assert.True(verifier.VerifyData(data, signature));
+                                Assert.False(verifier.VerifyData(data, signature, new byte[] { 1 }));
+                                Assert.False(verifier.VerifyData(new byte[] { 9 }, signature));
+                                Assert.False(wrongKey.VerifyData(data, signature));
+                                Assert.Equal(originalPublic, publicKey);
+                                Assert.Equal(originalData, data);
+                                Assert.True(verifier.VerifyData(data, key.SignData(data)));
+                                signature[0] ^= 1;
+                                Assert.False(verifier.VerifyData(data, signature));
+                            }
                         Assert.Throws<CryptographicException>(() => seedless.ExportMLDsaPrivateSeed());
                     }
                 }
@@ -246,6 +246,32 @@ namespace Microsoft.IdentityModel.SymCrypt.Tests
             }
         }
 
+        [Fact]
+        public void PartiallyWrittenExportBufferIsClearedWhenProviderThrows()
+        {
+            using (MLDsa warmup = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44))
+                SymCryptMlDsa.SignData(warmup, warmup.ExportMLDsaPublicKey(), Array.Empty<byte>());
+
+            using (var key = new DeniedKey { CaptureBuffer = true })
+            {
+                // Keep the captured address valid after the product frees its pin. No GC, async work,
+                // or native pointer dereference is permitted outside this short test-only region.
+                Assert.True(GC.TryStartNoGCRegion(16 * 1024 * 1024));
+                try
+                {
+                    SymCryptException failure = Assert.Throws<SymCryptException>(() =>
+                        SymCryptMlDsa.SignData(key, new byte[1312], Array.Empty<byte>()));
+                    Assert.Same(key.Failure, failure.InnerException);
+                    Assert.NotEqual(IntPtr.Zero, key.BufferAddress);
+                    byte[] observed = new byte[key.Algorithm.PrivateKeySizeInBytes];
+                    Marshal.Copy(key.BufferAddress, observed, 0, observed.Length);
+                    Assert.All(observed, value => Assert.Equal((byte)0, value));
+                    Assert.False(key.Disposed);
+                }
+                finally { key.BufferAddress = IntPtr.Zero; GC.EndNoGCRegion(); }
+            }
+        }
+
         private static object Invoke(string method, params object[] args) =>
             typeof(SymCryptMlDsa).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, args);
 
@@ -254,9 +280,18 @@ namespace Microsoft.IdentityModel.SymCrypt.Tests
             internal readonly Exception Failure = new CryptographicException("SENSITIVE_PROVIDER_MESSAGE");
             internal int Exports;
             internal bool Disposed;
+            internal bool CaptureBuffer;
+            internal IntPtr BufferAddress;
             internal DeniedKey() : base(MLDsaAlgorithm.MLDsa44) { }
             protected override void Dispose(bool disposing) { Disposed = true; base.Dispose(disposing); }
-            protected override void ExportMLDsaPrivateKeyCore(Span<byte> destination) { Exports++; destination.Fill(0xAA); throw Failure; }
+            protected override unsafe void ExportMLDsaPrivateKeyCore(Span<byte> destination)
+            {
+                Exports++;
+                destination.Fill(0xAA);
+                if (CaptureBuffer)
+                    fixed (byte* address = destination) BufferAddress = (IntPtr)address;
+                throw Failure;
+            }
             protected override void ExportMLDsaPublicKeyCore(Span<byte> destination) => throw new NotSupportedException();
             protected override void ExportMLDsaPrivateSeedCore(Span<byte> destination) => throw new NotSupportedException();
             protected override bool TryExportPkcs8PrivateKeyCore(Span<byte> destination, out int bytesWritten) => throw new NotSupportedException();

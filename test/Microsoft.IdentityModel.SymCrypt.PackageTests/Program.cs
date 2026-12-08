@@ -38,6 +38,22 @@ internal static class Program
         try
         {
             string mode = args.Length == 0 ? "sign" : args[0];
+            if (mode == "expanded-fixture")
+            {
+                int result = ExpandedFixtureProbe.SignFromPipe();
+                Console.Error.WriteLine("managedTarget=" + typeof(SymCryptMlDsa).Assembly.GetCustomAttribute<TargetFrameworkAttribute>().FrameworkName);
+                Console.Error.WriteLine("nativePath=" + NativePath());
+                return result;
+            }
+            if (mode == "cross-runtime") return ExpandedFixtureProbe.VerifyChild(args[1]);
+            if (mode == "algorithm-contract")
+            {
+                Console.WriteLine("algorithmSealed=" + typeof(MLDsaAlgorithm).IsSealed);
+                Console.WriteLine("publicConstructors=" + typeof(MLDsaAlgorithm).GetConstructors().Length);
+                Console.WriteLine("algorithmFactories=" + string.Join(",", typeof(MLDsaAlgorithm).GetProperties(BindingFlags.Public | BindingFlags.Static)
+                    .Where(property => property.PropertyType == typeof(MLDsaAlgorithm)).Select(property => property.Name)));
+                return 0;
+            }
             Assembly assembly = typeof(SymCryptMlDsa).Assembly;
             Console.WriteLine("managedVersion=" + assembly.GetName().Version);
             Console.WriteLine("managedTarget=" + assembly.GetCustomAttribute<TargetFrameworkAttribute>().FrameworkName);
@@ -69,17 +85,17 @@ internal static class Program
                     return 0;
                 }
                 foreach (MLDsaAlgorithm algorithm in new[] { MLDsaAlgorithm.MLDsa44, MLDsaAlgorithm.MLDsa65, MLDsaAlgorithm.MLDsa87 })
-                using (MLDsa signingKey = MLDsa.GenerateKey(algorithm))
-                using (MLDsa verifier = MLDsa.ImportMLDsaPublicKey(algorithm, signingKey.ExportMLDsaPublicKey()))
-                {
-                    byte[] data = new byte[] { 1, 2, 3 };
-                    for (int i = 0; i < 3; i++)
+                    using (MLDsa signingKey = MLDsa.GenerateKey(algorithm))
+                    using (MLDsa verifier = MLDsa.ImportMLDsaPublicKey(algorithm, signingKey.ExportMLDsaPublicKey()))
                     {
-                        byte[] signature = SymCryptMlDsa.SignData(signingKey, signingKey.ExportMLDsaPublicKey(), data);
-                        if (!verifier.VerifyData(data, signature)) throw new Exception("Independent verification failed.");
+                        byte[] data = new byte[] { 1, 2, 3 };
+                        for (int i = 0; i < 3; i++)
+                        {
+                            byte[] signature = SymCryptMlDsa.SignData(signingKey, signingKey.ExportMLDsaPublicKey(), data);
+                            if (!verifier.VerifyData(data, signature)) throw new Exception("Independent verification failed.");
+                        }
+                        Console.WriteLine(algorithm.Name + "=PASS");
                     }
-                    Console.WriteLine(algorithm.Name + "=PASS");
-                }
                 string path = NativePath() ?? throw new Exception("No loaded SymCrypt module.");
                 Console.WriteLine("nativePath=" + path);
                 using (SHA256 sha = SHA256.Create())

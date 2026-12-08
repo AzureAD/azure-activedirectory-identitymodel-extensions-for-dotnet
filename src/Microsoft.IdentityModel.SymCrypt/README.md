@@ -32,3 +32,16 @@ MSAL adoption then requires the actual published Wilson package and clean
 intended-feed validation. A local Windows x64 .NET 10 NativeAOT invoking consumer
 passed for all three variants; this is not cross-platform AOT or release
 qualification. ARM64 execution remains unqualified.
+
+Local actual-package validation also passed on Debian 13.7 x64, OpenSSL 3.5.7,
+and .NET 10 (ordinary, RID and single-file deployment). On that host .NET 8
+cannot generate the native ML-DSA credential; its successful expanded-only
+fixture interop, including the netstandard asset, proves direct signing only.
+It does not establish certificate acquisition, natural fallback, or live
+token-service acceptance.
+
+In the current validation package, NuGet `ExcludeAssets="native"` on this package
+removes its native assets. Filtering only an upstream dependency edge works only
+when no unfiltered alternative dependency path restores those assets. Removing
+the filter re-enables deployment. This is not a custom `native=false` switch;
+repeat these checks against the actual approved native dependency before release.
