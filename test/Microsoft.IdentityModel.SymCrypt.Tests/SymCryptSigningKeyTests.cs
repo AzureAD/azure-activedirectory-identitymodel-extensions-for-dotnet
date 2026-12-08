@@ -43,7 +43,7 @@ namespace Microsoft.IdentityModel.SymCrypt.Tests
             Assert.Throws<InvalidOperationException>(() => verifier.SignData(message));
         }
 
-        [Fact]
+        [BclMlDsaFact]
         public void ImportedExpandedKeyCrossVerifiesWithDotNet()
         {
             using var original = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44);
@@ -63,7 +63,7 @@ namespace Microsoft.IdentityModel.SymCrypt.Tests
             }
         }
 
-        [Fact]
+        [BclMlDsaFact]
         public void ImportedSeedCrossVerifiesWithDotNet()
         {
             using var original = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44);
@@ -84,7 +84,7 @@ namespace Microsoft.IdentityModel.SymCrypt.Tests
         }
 
 #if NET10_0_OR_GREATER
-        [Fact]
+        [BclCompositeMlDsaFact]
         public void ImportedCompositePkcs8PayloadCrossVerifiesWithDotNet()
         {
 #pragma warning disable SYSLIB5006 // Use the .NET Composite implementation as an independent reference.
