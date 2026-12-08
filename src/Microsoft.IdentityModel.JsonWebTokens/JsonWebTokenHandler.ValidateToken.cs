@@ -68,7 +68,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     SecurityToken = jwtToken,
                     ClaimsIdentityNoLocking = tokenValidationResult.ClaimsIdentityNoLocking,
                     IsValid = true,
-                    TokenType = tokenValidationResult.TokenType
+                    TokenType = tokenValidationResult.TokenType,
+                    SecondarySigningKey = tokenValidationResult.SecondarySigningKey
                 };
             }
 #pragma warning disable CA1031 // Do not catch general exception types
@@ -151,9 +152,12 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                         validatedToken,
                         validationParameters.SecondarySignatureValidationParameters,
                         validationParameters.CryptoProviderFactory,
-                        validationParameters.TimeProvider, validationParameters.ClockSkew, configuration, null);
+                        validationParameters.TimeProvider, validationParameters.ClockSkew, configuration, null,
+                        out SecurityKey secondarySigningKey);
                     if (secondaryError is not null)
                         throw LogHelper.LogExceptionMessage(secondaryError.GetException());
+
+                    tokenValidationResult.SecondarySigningKey = secondarySigningKey;
 
                     var actorValidationResult = await ValidateActorAsync(
                         validatedToken, validationParameters, cancellationToken).ConfigureAwait(false);

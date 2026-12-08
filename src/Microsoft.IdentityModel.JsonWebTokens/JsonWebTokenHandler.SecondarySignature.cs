@@ -190,9 +190,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             TimeProvider timeProvider,
             TimeSpan clockSkew,
             BaseConfiguration? configuration,
-            CallContext? callContext)
+            CallContext? callContext,
+            out SecurityKey? validatedKey)
         {
             token.SecondarySigningKey = null;
+            validatedKey = null;
 
             if (!HasAnySecondaryClaim(token))
                 return parameters.RequireSignature ? SecondarySignatureError("Required claims are missing.") : null;
@@ -206,7 +208,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             {
                 try
                 {
-                    error = ValidateSecondarySignatureBytes(token, parameters, cryptoProviderFactory, timeProvider, clockSkew, configuration, callContext);
+                    error = ValidateSecondarySignatureBytes(token, parameters, cryptoProviderFactory, timeProvider, clockSkew, configuration, callContext, ref validatedKey);
                 }
                 catch (JsonException exception)
                 {
@@ -243,6 +245,20 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             return error;
         }
 
+        private static bool IsConfigurationKey(SecurityKey key, BaseConfiguration? configuration)
+        {
+            if (configuration is null)
+                return false;
+
+            foreach (SecurityKey configurationKey in configuration.SigningKeys)
+            {
+                if (ReferenceEquals(configurationKey, key))
+                    return true;
+            }
+
+            return false;
+        }
+
         private ValidationError? ValidateSecondarySignatureBytes(
             JsonWebToken token,
             SecondarySignatureValidationParameters parameters,
@@ -250,7 +266,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             TimeProvider timeProvider,
             TimeSpan clockSkew,
             BaseConfiguration? configuration,
-            CallContext? callContext)
+            CallContext? callContext,
+            ref SecurityKey? validatedKey)
         {
             ReadOnlySpan<char> encodedPayload = token.EncodedToken.AsSpan(token.Dot1 + 1, token.Dot2 - token.Dot1 - 1);
             if (encodedPayload.IndexOf('=') >= 0)
@@ -261,7 +278,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             try
             {
                 int payloadLength = Base64UrlEncoder.Decode(encodedPayload, payload);
-                return ValidateSecondarySignaturePayload(token, parameters, cryptoProviderFactory, payload, payloadLength, timeProvider, clockSkew, configuration, callContext);
+                return ValidateSecondarySignaturePayload(token, parameters, cryptoProviderFactory, payload, payloadLength, timeProvider, clockSkew, configuration, callContext, ref validatedKey);
             }
             finally
             {
@@ -269,7 +286,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             }
 #else
             byte[] payload = Base64UrlEncoder.Decode(encodedPayload);
-            return ValidateSecondarySignaturePayload(token, parameters, cryptoProviderFactory, payload, payload.Length, timeProvider, clockSkew, configuration, callContext);
+            return ValidateSecondarySignaturePayload(token, parameters, cryptoProviderFactory, payload, payload.Length, timeProvider, clockSkew, configuration, callContext, ref validatedKey);
 #endif
         }
 
@@ -282,7 +299,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             TimeProvider timeProvider,
             TimeSpan clockSkew,
             BaseConfiguration? configuration,
-            CallContext? callContext)
+            CallContext? callContext,
+            ref SecurityKey? validatedKey)
         {
             var reader = new Utf8JsonReader(payload.AsSpan(0, payloadLength));
             var names = new HashSet<string>(StringComparer.Ordinal);
@@ -433,7 +451,13 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     CryptoProviderFactory factory = cryptoProviderFactory ?? key.CryptoProviderFactory;
                     var supportError = ValidateSecondaryAlgorithmSupport(factory, algorithm, key, token);
                     if (supportError is not null)
+                    {
+                        // Metadata recovery can only change a key taken from this configuration snapshot.
+                        if (!IsConfigurationKey(key, configuration))
+                            supportError.IsConfigurationIndependent = true;
+
                         return supportError;
+                    }
 
                     var algorithmError = Validators.ValidateSecondaryAlgorithm(algorithm, key, token, parameters);
                     if (algorithmError is not null)
@@ -448,7 +472,10 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                         keyError is null ? TelemetryConstants.SignatureValidationErrors.None : TelemetryConstants.SignatureValidationErrors.Other,
                         token.Issuer, algorithm, key);
                     if (keyError is null)
+                    {
+                        validatedKey = key;
                         token.SecondarySigningKey = key;
+                    }
 
                     return keyError;
                 }
@@ -568,7 +595,10 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                             keyError is null ? TelemetryConstants.SignatureValidationErrors.None : TelemetryConstants.SignatureValidationErrors.Other,
                             token.Issuer, algorithm, key);
                         if (keyError is null)
+                        {
+                            validatedKey = key;
                             token.SecondarySigningKey = key;
+                        }
 
                         if (keyError is null || keyError.InnerException is not null)
                             return keyError;

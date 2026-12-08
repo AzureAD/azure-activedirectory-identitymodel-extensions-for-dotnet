@@ -6,6 +6,8 @@ Microsoft.IdentityModel.Tokens.Experimental.ValidationError.ConfigurationRecover
 static Microsoft.IdentityModel.Tokens.TokenUtilities.IsRecoverableSecondarySignatureConfiguration(string keyId, Microsoft.IdentityModel.Tokens.BaseConfiguration currentConfiguration, Microsoft.IdentityModel.Tokens.BaseConfiguration lkgConfiguration) -> bool
 static Microsoft.IdentityModel.Tokens.TokenUtilities.IsRecoverableValidationError(Microsoft.IdentityModel.Tokens.Experimental.ValidationError validationError, bool configContainsDecryptionKeys) -> bool
 Microsoft.IdentityModel.Tokens.SecurityToken.SecondarySigningKey.set -> void
+Microsoft.IdentityModel.Tokens.TokenValidationResult.SecondarySigningKey.set -> void
+Microsoft.IdentityModel.Tokens.Experimental.ValidatedToken.ValidatedSecondarySignatureKey.set -> void
 const Microsoft.IdentityModel.Tokens.LogMessages.IDX10286 = "IDX10286: Secondary SignatureValidator did not return a key whose key ID matches the secondary proof." -> string
 const Microsoft.IdentityModel.Tokens.LogMessages.IDX10283 = "IDX10283: Secondary SignatureValidator threw an exception, see inner exception." -> string
 const Microsoft.IdentityModel.Tokens.LogMessages.IDX10284 = "IDX10284: Secondary SignatureValidator returned a null signing key." -> string

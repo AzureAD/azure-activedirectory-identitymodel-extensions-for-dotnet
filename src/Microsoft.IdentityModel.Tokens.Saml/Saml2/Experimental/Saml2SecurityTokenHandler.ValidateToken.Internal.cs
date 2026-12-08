@@ -189,11 +189,13 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             if (!signatureResult.Succeeded)
                 return signatureResult.Error!.AddCurrentStackFrame();
 
+            SecurityKey? secondarySigningKey;
             try
             {
                 var secondaryError = Saml2SecondarySignature.Validate(samlToken.Assertion, validationParameters.SecondarySignatureValidationParameters,
                     validationParameters.CryptoProviderFactory, MaximumTokenSizeInBytes, samlToken.Assertion.Id.Value,
-                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew, TelemetryClient, configuration, callContext);
+                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew, TelemetryClient, configuration, callContext,
+                    out secondarySigningKey);
                 if (secondaryError is not null)
                     return secondaryError.AddCurrentStackFrame();
             }
@@ -234,7 +236,8 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 ValidatedAlgorithm = algorithmResult.Result,
                 ValidatedLifetime = lifetimeResult.Result,
                 ValidatedIssuer = issuerResult.Result,
-                ValidatedSignatureKey = signatureResult.Result
+                ValidatedSignatureKey = signatureResult.Result,
+                ValidatedSecondarySignatureKey = secondarySigningKey
             };
         }
 

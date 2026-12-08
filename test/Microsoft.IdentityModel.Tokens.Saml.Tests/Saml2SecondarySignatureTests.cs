@@ -416,6 +416,8 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             // Act / Assert
             var result = await handler.ValidateTokenAsync(token, parameters, new CallContext());
             Assert.True(result.Succeeded, result.Succeeded ? null : result.Error.Message);
+            ValidatedToken first = result.Result;
+            Assert.Same(fixture.SecondaryKey, first.ValidatedSecondarySignatureKey);
             Assert.Same(fixture.SecondaryKey, token.SecondarySigningKey);
             Assert.Same(fixture.PrimaryKey, token.SigningKey);
             if (scenario == "ignored")
@@ -437,7 +439,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
 
             result = await handler.ValidateTokenAsync(token, parameters, new CallContext());
             Assert.Equal(scenario == "ignored", result.Succeeded);
+            if (result.Succeeded)
+                Assert.Null(result.Result.ValidatedSecondarySignatureKey);
             Assert.Null(token.SecondarySigningKey);
+            Assert.Same(fixture.SecondaryKey, first.ValidatedSecondarySignatureKey);
         }
 
         [Theory]
@@ -640,6 +645,9 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             Assert.Same(fixture.SecondaryKey, result.Result.SecurityToken.SecondarySigningKey);
             Assert.Same(fixture.SecondaryKey, preread.Result.SecurityToken.SecondarySigningKey);
             Assert.Same(fixture.SecondaryKey, validated.SecondarySigningKey);
+            Assert.Same(fixture.SecondaryKey, classicResult.SecondarySigningKey);
+            Assert.Same(fixture.SecondaryKey, result.Result.ValidatedSecondarySignatureKey);
+            Assert.Same(fixture.SecondaryKey, preread.Result.ValidatedSecondarySignatureKey);
             Assert.Same(fixture.PrimaryKey, classicResult.SecurityToken.SigningKey);
             Assert.Same(fixture.PrimaryKey, result.Result.SecurityToken.SigningKey);
             Assert.Same(fixture.PrimaryKey, preread.Result.SecurityToken.SigningKey);

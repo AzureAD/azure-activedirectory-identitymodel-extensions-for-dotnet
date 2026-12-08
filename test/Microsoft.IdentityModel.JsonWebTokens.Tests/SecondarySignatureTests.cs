@@ -1044,6 +1044,55 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
         }
 
         [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SecondarySignatureOverride_UnsupportedExternalKey_DoesNotRefresh(bool resultBased)
+        {
+            // Arrange
+            using var rsa = RSA.Create();
+            var externalKey = new RsaSecurityKey(rsa) { KeyId = SecondaryCredentials.Key.KeyId };
+            var manager = new MockConfigurationManager<BaseConfiguration>(Configuration(SecondaryCredentials.Key))
+            {
+                RefreshedConfiguration = Configuration(SecondaryCredentials.Key),
+                UseLastKnownGoodConfiguration = false
+            };
+            var policy = SecondaryParameters();
+            int calls = 0;
+            policy.SignatureValidator = (_, _, _, _) =>
+            {
+                calls++;
+                return externalKey;
+            };
+            var handler = new JsonWebTokenHandler();
+            var token = new JsonWebToken(handler.CreateToken(Descriptor()));
+
+            // Act / Assert
+            if (resultBased)
+            {
+                var parameters = ValidationUtils.CreateValidationParameters();
+                parameters.ConfigurationManager = manager;
+                parameters.IssuerValidatorAsync = SkipValidationValidators.SkipIssuerValidation;
+                parameters.SecondarySignatureValidationParameters = policy;
+                var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, parameters, new CallContext());
+                Assert.False(result.Succeeded);
+                Assert.True(result.Error.IsConfigurationIndependent);
+            }
+            else
+            {
+                var parameters = ValidationUtils.CreateTokenValidationParameters();
+                parameters.ConfigurationManager = manager;
+                parameters.SecondarySignatureValidationParameters = policy;
+                var result = await handler.ValidateTokenAsync((SecurityToken)token, parameters);
+                Assert.False(result.IsValid);
+                Assert.Null(result.SecondarySigningKey);
+            }
+
+            Assert.Equal(1, calls);
+            Assert.Equal(1, manager.GetBaseConfigurationCallCount);
+            Assert.Null(token.SecondarySigningKey);
+        }
+
+        [Theory]
         [InlineData(false, false, false)]
         [InlineData(true, false, false)]
         [InlineData(false, false, true)]
@@ -1287,12 +1336,24 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                 signingKeys: [Default.AsymmetricSigningCredentials.Key]);
             experimental.SecondarySignatureValidationParameters = policy;
             experimental.ConfigurationManager = classic.ConfigurationManager;
-            async Task<bool> Validate() => resultBased
-                ? (await ((IResultBasedValidation)handler).ValidateTokenAsync(token, experimental, new CallContext())).Succeeded
-                : (await handler.ValidateTokenAsync(token, classic)).IsValid;
+            // Return a reader so each result's key is checked after later validations of the same token.
+            async Task<(bool Valid, Func<SecurityKey> Key)> Validate()
+            {
+                if (resultBased)
+                {
+                    var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, experimental, new CallContext());
+                    ValidatedToken validated = result.Succeeded ? result.Result : null;
+                    return (result.Succeeded, () => validated?.ValidatedSecondarySignatureKey);
+                }
+
+                var classicResult = await handler.ValidateTokenAsync(token, classic);
+                return (classicResult.IsValid, () => classicResult.SecondarySigningKey);
+            }
 
             // Act / Assert
-            Assert.True(await Validate());
+            var first = await Validate();
+            Assert.True(first.Valid);
+            Assert.Same(SecondaryCredentials.Key, first.Key());
             Assert.Same(SecondaryCredentials.Key, token.SecondarySigningKey);
             Assert.Same(Default.AsymmetricSigningCredentials.Key, token.SigningKey);
             if (scenario == "ignored")
@@ -1318,8 +1379,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                 experimental.ValidAudiences.Add("different-audience");
             }
 
-            Assert.Equal(scenario == "ignored", await Validate());
+            var second = await Validate();
+            Assert.Equal(scenario == "ignored", second.Valid);
+            Assert.Null(second.Key());
             Assert.Null(token.SecondarySigningKey);
+            Assert.Same(SecondaryCredentials.Key, first.Key());
         }
 
         [Theory]
@@ -1361,12 +1425,22 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                 classic.SecondarySignatureValidationParameters.SignatureValidator = validator;
                 experimental.SecondarySignatureValidationParameters.SignatureValidator = validator;
             }
-            async Task<bool> Validate() => resultBased
-                ? (await ((IResultBasedValidation)handler).ValidateTokenAsync(token, experimental, new CallContext())).Succeeded
-                : (await handler.ValidateTokenAsync(token, classic)).IsValid;
+            async Task<(bool Valid, SecurityKey Key)> Validate()
+            {
+                if (resultBased)
+                {
+                    var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, experimental, new CallContext());
+                    return (result.Succeeded, result.Succeeded ? result.Result.ValidatedSecondarySignatureKey : null);
+                }
+
+                var classicResult = await handler.ValidateTokenAsync(token, classic);
+                return (classicResult.IsValid, classicResult.SecondarySigningKey);
+            }
 
             // Act / Assert
-            Assert.True(await Validate());
+            var first = await Validate();
+            Assert.True(first.Valid);
+            Assert.Same(SecondaryCredentials.Key, first.Key);
             Assert.Null(token.SecondarySigningKey);
             var innerToken = Assert.IsType<JsonWebToken>(token.InnerToken);
             Assert.Same(SecondaryCredentials.Key, innerToken.SecondarySigningKey);
@@ -1374,7 +1448,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
 
             classic.TokenDecryptionKey = null;
             experimental.DecryptionKeys.Clear();
-            Assert.False(await Validate());
+            Assert.False((await Validate()).Valid);
             Assert.Null(innerToken.SecondarySigningKey);
             Assert.Equal(signatureOverride ? 1 : 0, calls);
         }

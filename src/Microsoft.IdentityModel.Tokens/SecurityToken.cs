@@ -51,6 +51,9 @@ namespace Microsoft.IdentityModel.Tokens
         /// secondary signature validation is not configured. It is reset when the token is revalidated.
         /// A non-null value does not indicate that the entire token passed validation; callers must check the validation result.
         /// For an encrypted token, this value belongs to the decrypted signed token, not the encryption envelope.
+        /// This value reflects the most recent validation of this instance and is not synchronized when the same instance
+        /// is validated concurrently. Prefer <see cref="TokenValidationResult.SecondarySigningKey"/> or
+        /// <see cref="Experimental.ValidatedToken.ValidatedSecondarySignatureKey"/>, which belong to one validation result.
         /// </remarks>
         public SecurityKey? SecondarySigningKey { get; internal set; }
 #nullable restore

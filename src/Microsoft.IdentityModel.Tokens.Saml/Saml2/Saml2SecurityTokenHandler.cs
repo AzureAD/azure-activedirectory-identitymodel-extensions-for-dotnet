@@ -203,13 +203,14 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 if (samlToken == null)
                     throw LogExceptionMessage(
                         new SecurityTokenValidationException(FormatInvariant(TokenLogMessages.IDX10254, LogHelper.MarkAsNonPII(_className), LogHelper.MarkAsNonPII("ValidateToken"), LogHelper.MarkAsNonPII(_className), LogHelper.MarkAsNonPII("ValidateSignature"), LogHelper.MarkAsNonPII(typeof(Saml2SecurityToken)))));
-                var claimsPrincipal = ValidateToken(samlToken, token, validationParameters, configuration, out var validatedToken);
+                var claimsPrincipal = ValidateToken(samlToken, token, validationParameters, configuration, out var validatedToken, out SecurityKey secondarySigningKey);
 
                 return new TokenValidationResult
                 {
                     SecurityToken = validatedToken,
                     ClaimsIdentity = claimsPrincipal?.Identities.First(),
                     IsValid = true,
+                    SecondarySigningKey = secondarySigningKey,
                 };
             }
             catch (Exception ex)
@@ -256,7 +257,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
             ValidateSignature(samlToken, samlToken.Assertion.CanonicalString, validationParameters);
 
-            return ValidateToken(samlToken, samlToken.Assertion.CanonicalString, validationParameters, configuration, out validatedToken);
+            return ValidateToken(samlToken, samlToken.Assertion.CanonicalString, validationParameters, configuration, out validatedToken, out _);
         }
 
         /// <summary>
@@ -283,16 +284,18 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             return new ClaimsPrincipal(tokenValidationResult.ClaimsIdentity);
         }
 
-        private ClaimsPrincipal ValidateToken(Saml2SecurityToken samlToken, string token, TokenValidationParameters validationParameters, BaseConfiguration configuration, out SecurityToken validatedToken)
+        private ClaimsPrincipal ValidateToken(Saml2SecurityToken samlToken, string token, TokenValidationParameters validationParameters, BaseConfiguration configuration, out SecurityToken validatedToken, out SecurityKey secondarySigningKey)
         {
             samlToken.SecondarySigningKey = null;
+            secondarySigningKey = null;
             if (validationParameters.SecondarySignatureValidationParameters is not null)
             {
                 // A primary-signature delegate may return a different object, but cannot remove a proof from the input.
                 var secondarySource = validationParameters.SignatureValidator != null ? ReadSaml2Token(token) : samlToken;
                 var secondaryError = Saml2SecondarySignature.Validate(secondarySource.Assertion, validationParameters.SecondarySignatureValidationParameters,
                     validationParameters.CryptoProviderFactory, MaximumTokenSizeInBytes, samlToken.Assertion.Id.Value,
-                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew, TelemetryClient, configuration, null);
+                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew, TelemetryClient, configuration, null,
+                    out secondarySigningKey);
                 if (secondaryError is not null)
                     throw LogExceptionMessage(secondaryError.GetException());
             }

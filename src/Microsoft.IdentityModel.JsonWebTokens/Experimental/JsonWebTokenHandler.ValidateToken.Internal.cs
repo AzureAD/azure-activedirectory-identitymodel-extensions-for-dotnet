@@ -314,13 +314,15 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             if (!signatureResult.Succeeded)
                 return signatureResult.Error!.AddCurrentStackFrame();
 
+            SecurityKey? secondarySigningKey = null;
             if (validationParameters.SecondarySignatureValidationParameters is { } secondaryParameters)
             {
                 ValidationError? secondaryError = ValidateSecondarySignature(
                     jsonWebToken,
                     secondaryParameters,
                     validationParameters.CryptoProviderFactory,
-                    validationParameters.TimeProvider, validationParameters.ClockSkew, configuration, callContext);
+                    validationParameters.TimeProvider, validationParameters.ClockSkew, configuration, callContext,
+                    out secondarySigningKey);
                 if (secondaryError is not null)
                     return secondaryError.AddCurrentStackFrame();
             }
@@ -382,7 +384,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 ValidatedIssuer = issuerResult.Result,
                 ActorValidationResult = actorResult?.Result,
                 ValidatedTokenType = tokenTypeResult.Result,
-                ValidatedSignatureKey = signatureResult.Result
+                ValidatedSignatureKey = signatureResult.Result,
+                ValidatedSecondarySignatureKey = secondarySigningKey
             };
         }
 

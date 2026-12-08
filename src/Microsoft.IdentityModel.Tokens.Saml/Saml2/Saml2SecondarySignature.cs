@@ -113,9 +113,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
         internal static ValidationError Validate(Saml2Assertion assertion, SecondarySignatureValidationParameters parameters,
             CryptoProviderFactory cryptoProviderFactory, int maximumSize, string consumedId,
             SecurityToken securityToken, TimeProvider timeProvider, TimeSpan clockSkew, ITelemetryClient telemetryClient,
-            BaseConfiguration configuration, CallContext callContext)
+            BaseConfiguration configuration, CallContext callContext, out SecurityKey validatedKey)
         {
             securityToken.SecondarySigningKey = null;
+            validatedKey = null;
             if (parameters is null)
                 return null;
 
@@ -231,7 +232,13 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                     CryptoProviderFactory factory = cryptoProviderFactory ?? key.CryptoProviderFactory;
                     var supportError = ValidateAlgorithmSupport(factory, algorithm, key, assertion, telemetryClient);
                     if (supportError is not null)
+                    {
+                        // Metadata recovery can only change a key taken from this configuration snapshot.
+                        if (!IsConfigurationKey(key, configuration))
+                            supportError.IsConfigurationIndependent = true;
+
                         return supportError;
+                    }
 
                     var algorithmError = Validators.ValidateSecondaryAlgorithm(algorithm, key, securityToken, parameters);
                     if (algorithmError is not null)
@@ -246,7 +253,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                         keyError is null ? TelemetryConstants.SignatureValidationErrors.None : TelemetryConstants.SignatureValidationErrors.Other,
                         assertion.Issuer.Value, algorithm, key);
                     if (keyError is null)
+                    {
+                        validatedKey = key;
                         securityToken.SecondarySigningKey = key;
+                    }
 
                     return keyError;
                 }
@@ -367,7 +377,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                             keyError is null ? TelemetryConstants.SignatureValidationErrors.None : TelemetryConstants.SignatureValidationErrors.Other,
                             assertion.Issuer.Value, algorithm, key);
                         if (keyError is null)
+                        {
+                            validatedKey = key;
                             securityToken.SecondarySigningKey = key;
+                        }
 
                         if (keyError is null || keyError.InnerException is not null)
                             return keyError;
@@ -391,6 +404,20 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             {
                 throw new SecurityTokenInvalidSignatureException(LogMessages.IDX13960, exception);
             }
+        }
+
+        private static bool IsConfigurationKey(SecurityKey key, BaseConfiguration configuration)
+        {
+            if (configuration is null)
+                return false;
+
+            foreach (SecurityKey configurationKey in configuration.SigningKeys)
+            {
+                if (ReferenceEquals(configurationKey, key))
+                    return true;
+            }
+
+            return false;
         }
 
         private static ValidationError ValidateAlgorithmSupport(
