@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
+using System;
 using System.Reflection;
 using Xunit;
 
@@ -8,6 +9,15 @@ namespace Microsoft.IdentityModel.SymCrypt.Tests
 {
     public class SymCryptNativeModuleTests
     {
+        [Fact]
+        public void SeedImportRejectsInvalidInputs()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>("algorithm",
+                () => SymCryptSigningKey.ImportPrivateSeed(SymCryptSignatureAlgorithm.MlDsa44EcdsaP256Sha256, new byte[32]));
+            Assert.Throws<ArgumentException>("privateSeed",
+                () => SymCryptSigningKey.ImportPrivateSeed(SymCryptSignatureAlgorithm.MlDsa44, new byte[31]));
+        }
+
         [Theory]
         [InlineData(true, @"C:\host\extracted", true)]
         [InlineData(true, @"\\server\share", true)]

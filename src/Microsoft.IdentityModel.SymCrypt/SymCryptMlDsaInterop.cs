@@ -8,6 +8,8 @@ namespace Microsoft.IdentityModel.SymCrypt
 {
     public sealed partial class SymCryptSigningKey
     {
+        private const int MlDsaPrivateSeedFormat = 1;
+
         private static readonly NativeFunctions s_pure = new NativeFunctions(
             allocate: "SymCryptMlDsakeyAllocate",
             free: "SymCryptMlDsakeyFree",

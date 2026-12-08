@@ -13,9 +13,12 @@ using var verifier = SymCryptSigningKey.ImportPublicKey(algorithm, publicKey);
 bool valid = verifier.VerifyData(data, proofSignature);
 ```
 
-Generated private keys remain in disposable native handles. Raw private-key
-import is also available for callers that already own the expanded ML-DSA or
-SymCrypt Composite ML-DSA bytes; the caller is responsible for clearing that
+Generated private keys remain in disposable native handles. For pure ML-DSA,
+use `ImportPrivateSeed` with the raw 32-byte seed, or `ImportPrivateKey` with
+the expanded private key. For Composite ML-DSA, use `ImportPrivateKey` with the
+complete serialised key: the ML-DSA seed followed by the encoded ECDSA private
+key ([RFC 10073 §4.2](https://www.rfc-editor.org/rfc/rfc10073.html#section-4.2)).
+Do not pass the enclosing PKCS#8 structure. The caller owns and clears the input
 buffer. Operations use an empty context and return raw signatures. Composite
 signatures can vary in length; only the bytes written by SymCrypt are returned.
 

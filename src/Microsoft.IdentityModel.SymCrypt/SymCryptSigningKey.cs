@@ -90,12 +90,29 @@ namespace Microsoft.IdentityModel.SymCrypt
         public static SymCryptSigningKey ImportPublicKey(SymCryptSignatureAlgorithm algorithm, byte[] publicKey) =>
             Import(algorithm, publicKey, nameof(publicKey), hasPrivateKey: false);
 
-        /// <summary>Imports raw expanded ML-DSA or native-format Composite ML-DSA private material.</summary>
+        /// <summary>Imports an expanded pure ML-DSA key or a serialised Composite ML-DSA key (ML-DSA seed followed by the encoded ECDSA private key).</summary>
         /// <remarks>The caller owns the input buffer and must clear it after use. This API does not export a provider key or change its policy.</remarks>
         public static SymCryptSigningKey ImportPrivateKey(SymCryptSignatureAlgorithm algorithm, byte[] privateKey) =>
             Import(algorithm, privateKey, nameof(privateKey), hasPrivateKey: true);
 
-        private static SymCryptSigningKey Import(SymCryptSignatureAlgorithm algorithm, byte[] value, string parameterName, bool hasPrivateKey)
+        /// <summary>Imports a raw 32-byte private seed for pure ML-DSA.</summary>
+        /// <remarks>The caller owns the input buffer and must clear it after use.</remarks>
+        public static SymCryptSigningKey ImportPrivateSeed(SymCryptSignatureAlgorithm algorithm, byte[] privateSeed)
+        {
+            if (privateSeed is null)
+                throw new ArgumentNullException(nameof(privateSeed));
+
+            if (algorithm is not (SymCryptSignatureAlgorithm.MlDsa44 or SymCryptSignatureAlgorithm.MlDsa65 or SymCryptSignatureAlgorithm.MlDsa87))
+                throw new ArgumentOutOfRangeException(nameof(algorithm), "Private seed import requires a pure ML-DSA parameter set.");
+
+            if (privateSeed.Length != 32)
+                throw new ArgumentException("The ML-DSA private seed must be 32 bytes.", nameof(privateSeed));
+
+            return Import(algorithm, privateSeed, nameof(privateSeed), hasPrivateKey: true, formatOverride: MlDsaPrivateSeedFormat);
+        }
+
+        private static SymCryptSigningKey Import(
+            SymCryptSignatureAlgorithm algorithm, byte[] value, string parameterName, bool hasPrivateKey, int? formatOverride = null)
         {
             if (value is null)
                 throw new ArgumentNullException(parameterName);
@@ -103,7 +120,7 @@ namespace Microsoft.IdentityModel.SymCrypt
             var key = new SymCryptSigningKey(algorithm, hasPrivateKey);
             try
             {
-                int format = hasPrivateKey ? key.PrivateKeyFormat : key.PublicKeyFormat;
+                int format = formatOverride ?? (hasPrivateKey ? key.PrivateKeyFormat : key.PublicKeyFormat);
                 if ((UIntPtr)value.Length != key.GetKeySize(format, SymCryptFailureStage.KeyImport))
                     throw new ArgumentException("The raw key length does not match the parameter set and format.", parameterName);
 
