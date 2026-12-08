@@ -195,7 +195,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                     validationParameters.CryptoProviderFactory, MaximumTokenSizeInBytes, samlToken.Assertion.Id.Value,
                     samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew, TelemetryClient, configuration, callContext);
                 if (secondaryError is not null)
-                    return secondaryError;
+                    return secondaryError.AddCurrentStackFrame();
             }
             catch (Exception exception) when (exception is SecurityTokenException)
             {

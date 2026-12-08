@@ -57,6 +57,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             writer.WriteEndObject();
             writer.Flush();
 
+            // Remove only the metadata's opening brace, retaining the original payload opening
+            // brace and the metadata closing brace. Span.CopyTo supports overlapping ranges.
             stream.GetBuffer().AsSpan(metadataStart + 1, (int)stream.Length - metadataStart - 1)
                 .CopyTo(stream.GetBuffer().AsSpan(metadataStart));
             stream.SetLength(stream.Length - 1);
@@ -142,12 +144,44 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             || token.HasPayloadClaim(SecondarySignatureClaimNames.KeyId)
             || token.HasPayloadClaim(SecondarySignatureClaimNames.Signature);
 
-        private static SignatureValidationError SecondarySignatureError(string reason, Exception? exception = null) =>
+        private static SignatureValidationError SecondarySignatureError(
+            string reason, Exception? exception = null, bool configurationIndependent = true) =>
             new SignatureValidationError(
                 new MessageDetail(LogMessages.IDX14352, LogHelper.MarkAsNonPII(reason)),
                 SignatureValidationFailure.ValidationFailed,
                 ValidationError.GetCurrentStackFrame(),
-                exception);
+                exception)
+            {
+                IsConfigurationIndependent = configurationIndependent
+            };
+
+        private ValidationError? ValidateSecondaryAlgorithmSupport(
+            CryptoProviderFactory factory, string algorithm, SecurityKey key, JsonWebToken token)
+        {
+            bool supported;
+            try
+            {
+                supported = factory.IsSupportedAlgorithm(algorithm, key);
+            }
+#pragma warning disable CA1031 // Convert exceptions from external crypto providers to explicit validation failures.
+            catch (Exception exception)
+#pragma warning restore CA1031
+            {
+                CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
+                    TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported, token.Issuer, algorithm, key);
+                return SecondarySignatureError("The secondary signature provider could not check algorithm support.",
+                    exception, configurationIndependent: false);
+            }
+
+            if (supported)
+                return null;
+
+            CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
+                TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported, token.Issuer, algorithm, key);
+            return new SignatureValidationError(
+                new MessageDetail(Tokens.LogMessages.IDX10285, LogHelper.MarkAsNonPII(algorithm)),
+                SignatureValidationFailure.ValidationFailed, ValidationError.GetCurrentStackFrame(), null);
+        }
 
         private ValidationError? ValidateSecondarySignature(
             JsonWebToken token,
@@ -163,44 +197,50 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             if (!HasAnySecondaryClaim(token))
                 return parameters.RequireSignature ? SecondarySignatureError("Required claims are missing.") : null;
 
-            if (configuration is null || configuration.SigningKeys.Count == 0)
-            {
-                CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
-                    TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound, token.Issuer, null, null);
-                return SecondarySignatureError("The trusted configuration must contain secondary signing keys.");
-            }
-
+            ValidationError? error;
             if (!token.IsSigned)
-                return SecondarySignatureError("A primary signature is required.");
+            {
+                error = SecondarySignatureError("A primary signature is required.");
+            }
+            else
+            {
+                try
+                {
+                    error = ValidateSecondarySignatureBytes(token, parameters, cryptoProviderFactory, timeProvider, clockSkew, configuration, callContext);
+                }
+                catch (JsonException exception)
+                {
+                    error = SecondarySignatureError("Invalid secondary signature JSON.", exception);
+                }
+                catch (FormatException exception)
+                {
+                    error = SecondarySignatureError("Invalid secondary signature encoding.", exception);
+                }
+                catch (ArgumentException exception)
+                {
+                    error = SecondarySignatureError("Invalid secondary signature or cryptographic parameters.", exception);
+                }
+                catch (CryptographicException exception)
+                {
+                    error = SecondarySignatureError("Secondary cryptographic validation failed.", exception);
+                }
+                catch (NotSupportedException exception)
+                {
+                    error = SecondarySignatureError("The secondary signature algorithm is not supported.", exception);
+                }
+                catch (InvalidOperationException exception)
+                {
+                    error = SecondarySignatureError("The secondary signature provider could not be used.", exception);
+                }
+            }
 
-            try
+            if (error is not null && token.TryGetPayloadValue<object>(SecondarySignatureClaimNames.KeyId, out object keyId)
+                && keyId is string recoveryKeyId && !string.IsNullOrEmpty(recoveryKeyId))
             {
-                return ValidateSecondarySignatureBytes(token, parameters, cryptoProviderFactory, timeProvider, clockSkew, configuration, callContext);
+                error.ConfigurationRecoveryKeyId = recoveryKeyId;
             }
-            catch (JsonException exception)
-            {
-                return SecondarySignatureError("Invalid secondary signature JSON.", exception);
-            }
-            catch (FormatException exception)
-            {
-                return SecondarySignatureError("Invalid secondary signature encoding.", exception);
-            }
-            catch (ArgumentException exception)
-            {
-                return SecondarySignatureError("Invalid secondary signature or cryptographic parameters.", exception);
-            }
-            catch (CryptographicException exception)
-            {
-                return SecondarySignatureError("Secondary cryptographic validation failed.", exception);
-            }
-            catch (NotSupportedException exception)
-            {
-                return SecondarySignatureError("The secondary signature algorithm is not supported.", exception);
-            }
-            catch (InvalidOperationException exception)
-            {
-                return SecondarySignatureError("The secondary signature provider could not be used.", exception);
-            }
+
+            return error;
         }
 
         private ValidationError? ValidateSecondarySignatureBytes(
@@ -209,7 +249,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             CryptoProviderFactory? cryptoProviderFactory,
             TimeProvider timeProvider,
             TimeSpan clockSkew,
-            BaseConfiguration configuration,
+            BaseConfiguration? configuration,
             CallContext? callContext)
         {
             ReadOnlySpan<char> encodedPayload = token.EncodedToken.AsSpan(token.Dot1 + 1, token.Dot2 - token.Dot1 - 1);
@@ -241,7 +281,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             int payloadLength,
             TimeProvider timeProvider,
             TimeSpan clockSkew,
-            BaseConfiguration configuration,
+            BaseConfiguration? configuration,
             CallContext? callContext)
         {
             var reader = new Utf8JsonReader(payload.AsSpan(0, payloadLength));
@@ -381,7 +421,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                             ValidationError.GetCurrentStackFrame(), null);
                     }
 
-                    if (!Validators.IsSecondarySigningKeyTrusted(key, keyId, configuration))
+                    if (!string.Equals(key.KeyId, keyId, StringComparison.Ordinal))
                     {
                         CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
                             TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound, token.Issuer, algorithm, null);
@@ -391,14 +431,9 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     }
 
                     CryptoProviderFactory factory = cryptoProviderFactory ?? key.CryptoProviderFactory;
-                    if (!factory.IsSupportedAlgorithm(algorithm, key))
-                    {
-                        CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
-                            TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported, token.Issuer, algorithm, key);
-                        return new SignatureValidationError(
-                            new MessageDetail(Tokens.LogMessages.IDX10285, LogHelper.MarkAsNonPII(algorithm)),
-                            SignatureValidationFailure.ValidationFailed, ValidationError.GetCurrentStackFrame(), null);
-                    }
+                    var supportError = ValidateSecondaryAlgorithmSupport(factory, algorithm, key, token);
+                    if (supportError is not null)
+                        return supportError;
 
                     var algorithmError = Validators.ValidateSecondaryAlgorithm(algorithm, key, token, parameters);
                     if (algorithmError is not null)
@@ -418,6 +453,14 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     return keyError;
                 }
 
+                if (configuration is null || configuration.SigningKeys.Count == 0)
+                {
+                    CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
+                        TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound, token.Issuer, null, null);
+                    return SecondarySignatureError("The trusted configuration must contain secondary signing keys.",
+                        configurationIndependent: false);
+                }
+
                 ValidationError? policyError = null;
                 Exception? cryptoException = null;
                 bool matchingKeyFound = false;
@@ -428,10 +471,12 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
                     matchingKeyFound = true;
                     CryptoProviderFactory factory = cryptoProviderFactory ?? key.CryptoProviderFactory;
-                    if (!factory.IsSupportedAlgorithm(algorithm, key))
+                    var supportError = ValidateSecondaryAlgorithmSupport(factory, algorithm, key, token);
+                    if (supportError is not null)
                     {
-                        CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
-                            TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported, token.Issuer, algorithm, key);
+                        if (supportError.InnerException is not null)
+                            return supportError;
+
                         continue;
                     }
 
@@ -448,22 +493,13 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     }
 
                     SignatureProvider? provider = null;
-                    bool verified;
+                    bool verified = false;
+                    bool abortValidation = false;
+                    Exception? providerException = null;
+                    string providerFailure = TelemetryConstants.SignatureValidationErrors.SignatureProviderCreationFailed;
                     try
                     {
-                        try
-                        {
-                            provider = factory.CreateForVerifying(key, algorithm);
-                        }
-                        catch (Exception exception) when (exception is ArgumentException or CryptographicException
-                            or NotSupportedException or InvalidOperationException)
-                        {
-                            CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
-                                TelemetryConstants.SignatureValidationErrors.SignatureProviderCreationFailed, token.Issuer, algorithm, key);
-                            cryptoException = exception;
-                            continue;
-                        }
-
+                        provider = factory.CreateForVerifying(key, algorithm);
                         if (provider is null)
                         {
                             CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
@@ -471,28 +507,59 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                             continue;
                         }
 
-                        try
-                        {
-                            verified = provider.Verify(signingInput, 0, inputLength, signatureBytes, 0, signatureLength);
-                        }
-                        catch (Exception exception) when (exception is ArgumentException or CryptographicException
-                            or NotSupportedException or InvalidOperationException)
-                        {
-                            CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
-                                TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed, token.Issuer, algorithm, key);
-                            cryptoException = exception;
-                            continue;
-                        }
-
-                        if (!verified)
-                            CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
-                                TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed, token.Issuer, algorithm, key);
+                        providerFailure = TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed;
+                        verified = provider.Verify(signingInput, 0, inputLength, signatureBytes, 0, signatureLength);
+                    }
+#pragma warning disable CA1031 // Contain provider failures while retaining retries for expected candidate crypto failures.
+                    catch (Exception exception)
+#pragma warning restore CA1031
+                    {
+                        providerException = exception;
+                        abortValidation = exception is not (ArgumentException or CryptographicException
+                            or NotSupportedException or InvalidOperationException);
                     }
                     finally
                     {
                         if (provider is not null)
-                            factory.ReleaseSignatureProvider(provider);
+                        {
+                            try
+                            {
+                                factory.ReleaseSignatureProvider(provider);
+                            }
+#pragma warning disable CA1031 // Preserve the original failure when provider cleanup also fails.
+                            catch (Exception exception)
+#pragma warning restore CA1031
+                            {
+                                if (providerException is null)
+                                {
+                                    providerException = exception;
+                                    providerFailure = TelemetryConstants.SignatureValidationErrors.Other;
+                                }
+                                else
+                                {
+                                    LogHelper.LogExceptionMessage(exception);
+                                }
+
+                                abortValidation = true;
+                            }
+                        }
                     }
+
+                    if (providerException is not null)
+                    {
+                        CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
+                            providerFailure, token.Issuer, algorithm, key);
+                        if (abortValidation)
+                            return SecondarySignatureError("The secondary signature provider failed.",
+                                providerException, configurationIndependent: false);
+
+                        cryptoException = providerException;
+                        continue;
+                    }
+
+                    if (!verified)
+                        CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
+                            TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed, token.Issuer, algorithm, key);
 
                     if (verified)
                     {
@@ -514,7 +581,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
                         TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound, token.Issuer, algorithm, null);
 
-                return policyError ?? SecondarySignatureError("No matching trusted key verified the secondary signature.", cryptoException);
+                return policyError ?? SecondarySignatureError("No matching trusted key verified the secondary signature.",
+                    cryptoException, configurationIndependent: false);
             }
             finally
             {

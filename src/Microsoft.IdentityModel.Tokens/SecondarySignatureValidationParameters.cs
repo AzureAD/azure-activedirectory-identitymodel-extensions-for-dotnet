@@ -10,8 +10,8 @@ namespace Microsoft.IdentityModel.Tokens
     /// Configures validation of a secondary JWT or SAML2 signature.
     /// When these settings are configured, secondary signatures are always validated when their token-format-specific metadata is present.
     /// If the enclosing validation parameters leave these settings null, secondary signature metadata is ignored.
-    /// Secondary signing keys are resolved exclusively from the trusted configuration snapshot used for primary validation.
-    /// A present secondary signature is rejected when that configuration has no suitable signing key.
+    /// By default, secondary signing keys are resolved from the trusted configuration snapshot used for primary validation.
+    /// A configured signature validator may use application-owned key discovery without a configuration.
     /// </summary>
     public class SecondarySignatureValidationParameters
     {
@@ -81,8 +81,8 @@ namespace Microsoft.IdentityModel.Tokens
         /// Required-proof, metadata, algorithm and signing-key policy checks still apply;
         /// SAML2 assertion content-binding checks also run before invocation.
         /// A null returned key or a thrown exception rejects validation without falling back to default verification.
-        /// The returned key must be an instance from the current configuration's signing keys
-        /// with a key ID matching the secondary proof. The override cannot bypass configuration trust.
+        /// The override owns key discovery and trust. The returned key need not be present in the configuration,
+        /// but its key ID must match the secondary proof.
         /// </remarks>
         public SecondarySignatureValidator? SignatureValidator { get; set; }
 #nullable restore

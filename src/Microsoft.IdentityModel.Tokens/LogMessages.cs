@@ -106,7 +106,7 @@ namespace Microsoft.IdentityModel.Tokens
         public const string IDX10283 = "IDX10283: Secondary SignatureValidator threw an exception, see inner exception.";
         public const string IDX10284 = "IDX10284: Secondary SignatureValidator returned a null signing key.";
         public const string IDX10285 = "IDX10285: Secondary signature algorithm '{0}' is not supported by the returned key.";
-        public const string IDX10286 = "IDX10286: Secondary SignatureValidator did not return a matching signing key from the trusted configuration.";
+        public const string IDX10286 = "IDX10286: Secondary SignatureValidator did not return a key whose key ID matches the secondary proof.";
 
         // 10500 - SignatureValidation
         public const string IDX10500 = "IDX10500: Signature validation failed. No security keys were provided to validate the signature.";

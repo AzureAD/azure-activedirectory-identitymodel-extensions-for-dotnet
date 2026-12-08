@@ -75,6 +75,7 @@ public class SignatureValidationTelemetryTests
         var configurationManager = new MockConfigurationManager<BaseConfiguration>(configuration) { UseLastKnownGoodConfiguration = false };
         if (scenario != "missing-keys")
         {
+            configuration.SigningKeys.Add(primaryKey);
             var validationKey = scenario == "invalid-signature"
                 ? new ECDsaSecurityKey(wrongEcdsa)
                 {
@@ -116,6 +117,8 @@ public class SignatureValidationTelemetryTests
             secondaryParameters.SigningKeyValidator = (_, _) => false;
         if (scenario == "delegate-key-throw")
             secondaryParameters.SigningKeyValidator = (_, _) => throw new InvalidOperationException("secondary key callback");
+        if (scenario.StartsWith("provider-", StringComparison.Ordinal))
+            secondaryKey.CryptoProviderFactory = new FaultingSignatureProviderFactory(scenario.Substring("provider-".Length));
 
         bool ignored = scenario == "validation-disabled" || scenario == "delegate-ignored";
         bool absent = scenario == "absent" || scenario == "delegate-absent";
@@ -207,9 +210,10 @@ public class SignatureValidationTelemetryTests
         string expectedError = scenario switch
         {
             "success" or "delegate-success" => TelemetryConstants.SignatureValidationErrors.None,
-            "invalid-signature" or "delegate-throw" or "delegate-invalid-signature" => TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed,
-            "algorithm-rejected" or "delegate-algorithm-rejected" or "delegate-unsupported" => TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported,
-            "key-rejected" or "delegate-key-rejected" or "delegate-key-throw" => TelemetryConstants.SignatureValidationErrors.Other,
+            "invalid-signature" or "delegate-throw" or "delegate-invalid-signature" or "provider-verify" or "provider-verify-and-release" => TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed,
+            "algorithm-rejected" or "delegate-algorithm-rejected" or "delegate-unsupported" or "provider-support" => TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported,
+            "key-rejected" or "delegate-key-rejected" or "delegate-key-throw" or "provider-release" => TelemetryConstants.SignatureValidationErrors.Other,
+            "provider-create" => TelemetryConstants.SignatureValidationErrors.SignatureProviderCreationFailed,
             _ => TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound
         };
         Assert.Equal(expectedError, tags[TelemetryConstants.ErrorTag]);
@@ -226,7 +230,8 @@ public class SignatureValidationTelemetryTests
                     "wrong-kid", "absent", "validation-disabled", "telemetry-disabled",
                     "key-rejected", "delegate-success", "delegate-null", "delegate-throw",
                     "delegate-unsupported", "delegate-algorithm-rejected", "delegate-key-rejected",
-                    "delegate-key-throw", "delegate-absent", "delegate-ignored", "delegate-disabled"
+                    "delegate-key-throw", "delegate-absent", "delegate-ignored", "delegate-disabled",
+                    "provider-support", "provider-create", "provider-verify", "provider-release", "provider-verify-and-release"
                 })
                     cases.Add(saml, resultBased, scenario);
 

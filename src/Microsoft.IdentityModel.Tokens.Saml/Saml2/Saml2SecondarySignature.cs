@@ -109,7 +109,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             }
         }
 
-        // Classic pipelines have no call context; a present proof requires trusted configuration.
+        // Classic pipelines have no call context; default key lookup requires trusted configuration.
         internal static ValidationError Validate(Saml2Assertion assertion, SecondarySignatureValidationParameters parameters,
             CryptoProviderFactory cryptoProviderFactory, int maximumSize, string consumedId,
             SecurityToken securityToken, TimeProvider timeProvider, TimeSpan clockSkew, ITelemetryClient telemetryClient,
@@ -148,13 +148,6 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                         throw Invalid();
 
                     return null;
-                }
-
-                if (configuration == null || configuration.SigningKeys.Count == 0)
-                {
-                    CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
-                        TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound, assertion.Issuer.Value, null, null);
-                    throw Invalid();
                 }
 
                 if (assertion.Signature == null || assertion.Id.Value != consumedId
@@ -226,7 +219,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                             ValidationError.GetCurrentStackFrame(), null);
                     }
 
-                    if (!Validators.IsSecondarySigningKeyTrusted(key, keyId, configuration))
+                    if (!string.Equals(key.KeyId, keyId, StringComparison.Ordinal))
                     {
                         CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
                             TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound, assertion.Issuer.Value, algorithm, null);
@@ -236,14 +229,9 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                     }
 
                     CryptoProviderFactory factory = cryptoProviderFactory ?? key.CryptoProviderFactory;
-                    if (!factory.IsSupportedAlgorithm(algorithm, key))
-                    {
-                        CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
-                            TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported, assertion.Issuer.Value, algorithm, key);
-                        return new SignatureValidationError(
-                            new MessageDetail(TokenLogMessages.IDX10285, LogHelper.MarkAsNonPII(algorithm)),
-                            SignatureValidationFailure.ValidationFailed, ValidationError.GetCurrentStackFrame(), null);
-                    }
+                    var supportError = ValidateAlgorithmSupport(factory, algorithm, key, assertion, telemetryClient);
+                    if (supportError is not null)
+                        return supportError;
 
                     var algorithmError = Validators.ValidateSecondaryAlgorithm(algorithm, key, securityToken, parameters);
                     if (algorithmError is not null)
@@ -263,6 +251,13 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                     return keyError;
                 }
 
+                if (configuration is null || configuration.SigningKeys.Count == 0)
+                {
+                    CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
+                        TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound, assertion.Issuer.Value, null, null);
+                    throw Invalid();
+                }
+
                 byte[] descriptorBytes = Canonicalize(descriptor);
                 ValidationError policyError = null;
                 Exception cryptoException = null;
@@ -274,10 +269,12 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
                     matchingKeyFound = true;
                     CryptoProviderFactory factory = cryptoProviderFactory ?? key.CryptoProviderFactory;
-                    if (!factory.IsSupportedAlgorithm(algorithm, key))
+                    var supportError = ValidateAlgorithmSupport(factory, algorithm, key, assertion, telemetryClient);
+                    if (supportError is not null)
                     {
-                        CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
-                            TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported, assertion.Issuer.Value, algorithm, key);
+                        if (supportError.InnerException is not null)
+                            return supportError;
+
                         continue;
                     }
 
@@ -294,22 +291,13 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                     }
 
                     SignatureProvider provider = null;
-                    bool verified;
+                    bool verified = false;
+                    bool abortValidation = false;
+                    Exception providerException = null;
+                    string providerFailure = TelemetryConstants.SignatureValidationErrors.SignatureProviderCreationFailed;
                     try
                     {
-                        try
-                        {
-                            provider = factory.CreateForVerifying(key, algorithm);
-                        }
-                        catch (Exception exception) when (exception is ArgumentException or CryptographicException
-                            or NotSupportedException or InvalidOperationException)
-                        {
-                            CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
-                                TelemetryConstants.SignatureValidationErrors.SignatureProviderCreationFailed, assertion.Issuer.Value, algorithm, key);
-                            cryptoException = exception;
-                            continue;
-                        }
-
+                        provider = factory.CreateForVerifying(key, algorithm);
                         if (provider is null)
                         {
                             CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
@@ -317,28 +305,60 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                             continue;
                         }
 
-                        try
-                        {
-                            verified = provider.Verify(descriptorBytes, signature);
-                        }
-                        catch (Exception exception) when (exception is ArgumentException or CryptographicException
-                            or NotSupportedException or InvalidOperationException)
-                        {
-                            CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
-                                TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed, assertion.Issuer.Value, algorithm, key);
-                            cryptoException = exception;
-                            continue;
-                        }
-
-                        if (!verified)
-                            CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
-                                TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed, assertion.Issuer.Value, algorithm, key);
+                        providerFailure = TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed;
+                        verified = provider.Verify(descriptorBytes, signature);
+                    }
+#pragma warning disable CA1031 // Contain provider failures while retaining retries for expected candidate crypto failures.
+                    catch (Exception exception)
+#pragma warning restore CA1031
+                    {
+                        providerException = exception;
+                        abortValidation = exception is not (ArgumentException or CryptographicException
+                            or NotSupportedException or InvalidOperationException);
                     }
                     finally
                     {
-                        if (provider != null)
-                            factory.ReleaseSignatureProvider(provider);
+                        if (provider is not null)
+                        {
+                            try
+                            {
+                                factory.ReleaseSignatureProvider(provider);
+                            }
+#pragma warning disable CA1031 // Preserve the original failure when provider cleanup also fails.
+                            catch (Exception exception)
+#pragma warning restore CA1031
+                            {
+                                if (providerException is null)
+                                {
+                                    providerException = exception;
+                                    providerFailure = TelemetryConstants.SignatureValidationErrors.Other;
+                                }
+                                else
+                                {
+                                    LogHelper.LogExceptionMessage(exception);
+                                }
+
+                                abortValidation = true;
+                            }
+                        }
                     }
+
+                    if (providerException is not null)
+                    {
+                        CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
+                            providerFailure, assertion.Issuer.Value, algorithm, key);
+                        if (abortValidation)
+                            return new SignatureValidationError(
+                                new MessageDetail(LogMessages.IDX13960), SignatureValidationFailure.ValidationFailed,
+                                ValidationError.GetCurrentStackFrame(), providerException);
+
+                        cryptoException = providerException;
+                        continue;
+                    }
+
+                    if (!verified)
+                        CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
+                            TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed, assertion.Issuer.Value, algorithm, key);
 
                     if (verified)
                     {
@@ -371,6 +391,35 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             {
                 throw new SecurityTokenInvalidSignatureException(LogMessages.IDX13960, exception);
             }
+        }
+
+        private static ValidationError ValidateAlgorithmSupport(
+            CryptoProviderFactory factory, string algorithm, SecurityKey key, Saml2Assertion assertion, ITelemetryClient telemetryClient)
+        {
+            bool supported;
+            try
+            {
+                supported = factory.IsSupportedAlgorithm(algorithm, key);
+            }
+#pragma warning disable CA1031 // Convert exceptions from external crypto providers to explicit validation failures.
+            catch (Exception exception)
+#pragma warning restore CA1031
+            {
+                CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
+                    TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported, assertion.Issuer.Value, algorithm, key);
+                return new SignatureValidationError(
+                    new MessageDetail(LogMessages.IDX13960), SignatureValidationFailure.ValidationFailed,
+                    ValidationError.GetCurrentStackFrame(), exception);
+            }
+
+            if (supported)
+                return null;
+
+            CryptoTelemetry.RecordSecondarySignatureValidation(telemetryClient,
+                TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported, assertion.Issuer.Value, algorithm, key);
+            return new SignatureValidationError(
+                new MessageDetail(TokenLogMessages.IDX10285, LogHelper.MarkAsNonPII(algorithm)),
+                SignatureValidationFailure.ValidationFailed, ValidationError.GetCurrentStackFrame(), null);
         }
 
         // Capture the ranges while the existing bounded reader populates the DOM.

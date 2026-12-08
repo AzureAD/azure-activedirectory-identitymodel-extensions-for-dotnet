@@ -711,15 +711,20 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                         }
                     }
 
-                    if (validationParameters.ConfigurationManager.UseLastKnownGoodConfiguration)
+                    if (validationParameters.ConfigurationManager.UseLastKnownGoodConfiguration
+                        && TokenUtilities.IsRecoverableException(tokenValidationResult.Exception, (currentConfiguration != null && currentConfiguration.TokenDecryptionKeys.Count > 0)))
                     {
                         validationParameters.RefreshBeforeValidation = false;
                         validationParameters.ValidateWithLKG = true;
                         var recoverableException = tokenValidationResult.Exception;
+                        string secondaryKeyId = (recoverableException as SecurityTokenException)?.ValidationError?.ConfigurationRecoveryKeyId;
 
                         foreach (BaseConfiguration lkgConfiguration in validationParameters.ConfigurationManager.GetValidLkgConfigurations())
                         {
-                            if (!lkgConfiguration.Equals(currentConfiguration) && TokenUtilities.IsRecoverableConfiguration(jsonWebToken.Kid, currentConfiguration, lkgConfiguration, recoverableException))
+                            if (secondaryKeyId is not null
+                                ? TokenUtilities.IsRecoverableSecondarySignatureConfiguration(secondaryKeyId, currentConfiguration, lkgConfiguration)
+                                : !lkgConfiguration.Equals(currentConfiguration)
+                                    && TokenUtilities.IsRecoverableConfiguration(jsonWebToken.Kid, currentConfiguration, lkgConfiguration, recoverableException))
                             {
                                 tokenValidationResult = jsonWebToken.IsEncrypted ?
                                     await ValidateJWEAsync(jsonWebToken, validationParameters, lkgConfiguration, cancellationToken).ConfigureAwait(false) :
@@ -727,6 +732,9 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
                                 if (tokenValidationResult.IsValid)
                                     return tokenValidationResult;
+
+                                if (tokenValidationResult.Exception is SecurityTokenException { ValidationError.IsConfigurationIndependent: true })
+                                    break;
                             }
                         }
                     }

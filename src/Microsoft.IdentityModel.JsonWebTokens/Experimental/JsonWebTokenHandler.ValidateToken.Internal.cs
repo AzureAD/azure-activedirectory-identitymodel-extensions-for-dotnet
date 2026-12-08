@@ -119,7 +119,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 return result;
             }
 
-            if (TokenUtilities.IsRecoverableFailureType(result.Error!.FailureType, (currentConfiguration != null && currentConfiguration.TokenDecryptionKeys.Count > 0)))
+            if (TokenUtilities.IsRecoverableValidationError(result.Error!, (currentConfiguration != null && currentConfiguration.TokenDecryptionKeys.Count > 0)))
             {
                 // If we were still unable to validate, attempt to refresh the configuration and validate using it
                 // but ONLY if the currentConfiguration is not null. We want to avoid refreshing the configuration on
@@ -147,18 +147,22 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     }
                 }
 
-                if (validationParameters.ConfigurationManager.UseLastKnownGoodConfiguration)
+                if (validationParameters.ConfigurationManager.UseLastKnownGoodConfiguration
+                    && TokenUtilities.IsRecoverableValidationError(result.Error!, (currentConfiguration != null && currentConfiguration.TokenDecryptionKeys.Count > 0)))
                 {
                     validationParameters.RefreshBeforeValidation = false;
                     validationParameters.ValidateWithLKG = true;
                     ValidationFailureType failureType = result.Error!.FailureType;
+                    string? secondaryKeyId = result.Error.ConfigurationRecoveryKeyId;
 
                     BaseConfiguration[] validConfigurations = validationParameters.ConfigurationManager.GetValidLkgConfigurations();
                     for (int i = 0; i < validConfigurations.Length; i++)
                     {
                         BaseConfiguration lkgConfiguration = validConfigurations[i];
-                        if (TokenUtilities.IsRecoverableConfigurationAndExceptionType(
-                            jsonWebToken.Kid, currentConfiguration, lkgConfiguration, failureType))
+                        if (secondaryKeyId is not null
+                            ? TokenUtilities.IsRecoverableSecondarySignatureConfiguration(secondaryKeyId, currentConfiguration, lkgConfiguration)
+                            : TokenUtilities.IsRecoverableConfigurationAndExceptionType(
+                                jsonWebToken.Kid, currentConfiguration, lkgConfiguration, failureType))
                         {
                             result = jsonWebToken.IsEncrypted ?
                                 await ValidateJWEAsync(jsonWebToken, validationParameters, lkgConfiguration, callContext, cancellationToken).ConfigureAwait(false) :
@@ -166,6 +170,9 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
                             if (result.Succeeded)
                                 return result;
+
+                            if (result.Error!.IsConfigurationIndependent)
+                                break;
                         }
                     }
                 }
@@ -315,7 +322,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     validationParameters.CryptoProviderFactory,
                     validationParameters.TimeProvider, validationParameters.ClockSkew, configuration, callContext);
                 if (secondaryError is not null)
-                    return secondaryError;
+                    return secondaryError.AddCurrentStackFrame();
             }
 
             ValidationResult<ValidatedSignatureKey, ValidationError> signatureKeyResult =
