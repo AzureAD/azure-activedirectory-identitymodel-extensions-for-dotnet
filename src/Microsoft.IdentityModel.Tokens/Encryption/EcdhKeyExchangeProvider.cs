@@ -74,16 +74,23 @@ namespace Microsoft.IdentityModel.Tokens
                     );
 
             int kdfLength = KeyDataLen / 8; // number of octets
-            // prepend bytes that represent n = ceiling of (keydatalen / hashlen), see section 5.8.1.1: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-56Ar2.pdf
-            // hashlen is always 256 for ecdh-es, see: https://datatracker.ietf.org/doc/html/rfc7518#section-4.6.2
-            // for supported algorithms it is always '1', for saml might be different
-            byte[] prepend = new byte[4] { 0, 0, 0, 1 };
+            const int hashLength = 32; // SHA-256 output in octets, per RFC 7518 section 4.6.2.
+            int blockCount = (kdfLength + hashLength - 1) / hashLength;
+            // Prepend the 32-bit big-endian block counter, starting at 1 (NIST SP 800-56A section 5.8.1).
+            byte[] prepend = new byte[4];
             SetAppendBytes(apu, apv, out byte[] append);
             byte[] kdf = new byte[kdfLength];
 
-            // JWA's spec https://datatracker.ietf.org/doc/html/rfc7518#section-4.6.2 specifies SHA256, saml might be different
-            byte[] derivedKey = _ecdhPrivate.DeriveKeyFromHash(_ecdhPublic.PublicKey, HashAlgorithmName.SHA256, prepend, append);
-            Array.Copy(derivedKey, kdf, kdfLength);
+            for (int counter = 1; counter <= blockCount; counter++)
+            {
+                prepend[0] = (byte)(counter >> 24);
+                prepend[1] = (byte)(counter >> 16);
+                prepend[2] = (byte)(counter >> 8);
+                prepend[3] = (byte)counter;
+                byte[] derivedKey = _ecdhPrivate.DeriveKeyFromHash(_ecdhPublic.PublicKey, HashAlgorithmName.SHA256, prepend, append);
+                int offset = (counter - 1) * hashLength;
+                Array.Copy(derivedKey, 0, kdf, offset, Math.Min(hashLength, kdfLength - offset));
+            }
 
             return new SymmetricSecurityKey(kdf);
         }
@@ -122,11 +129,11 @@ namespace Microsoft.IdentityModel.Tokens
                 else if (SecurityAlgorithms.Aes256Gcm.Equals(enc, StringComparison.InvariantCulture))
                     KeyDataLen = 256;
                 else if (SecurityAlgorithms.Aes128CbcHmacSha256.Equals(enc, StringComparison.InvariantCulture))
-                    KeyDataLen = 128;
-                else if (SecurityAlgorithms.Aes192CbcHmacSha384.Equals(enc, StringComparison.InvariantCulture))
-                    KeyDataLen = 192;
-                else if (SecurityAlgorithms.Aes256CbcHmacSha512.Equals(enc, StringComparison.InvariantCulture))
                     KeyDataLen = 256;
+                else if (SecurityAlgorithms.Aes192CbcHmacSha384.Equals(enc, StringComparison.InvariantCulture))
+                    KeyDataLen = 384;
+                else if (SecurityAlgorithms.Aes256CbcHmacSha512.Equals(enc, StringComparison.InvariantCulture))
+                    KeyDataLen = 512;
             }
             else
             {
