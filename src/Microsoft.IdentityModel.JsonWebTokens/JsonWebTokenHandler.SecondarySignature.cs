@@ -36,9 +36,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
             {
                 emptyPayload = false;
-                if (reader.ValueTextEquals(SecondarySignatureClaimNames.Algorithm)
-                    || reader.ValueTextEquals(SecondarySignatureClaimNames.KeyId)
-                    || reader.ValueTextEquals(SecondarySignatureClaimNames.Signature))
+                if (IsSecondaryClaim(ref reader))
                     throw LogHelper.LogExceptionMessage(new ArgumentException(
                         LogMessages.IDX14351, nameof(descriptor)));
 
@@ -134,6 +132,16 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             || name == SecondarySignatureClaimNames.KeyId
             || name == SecondarySignatureClaimNames.Signature;
 
+        private static bool IsSecondaryClaim(ref Utf8JsonReader reader) =>
+            reader.ValueTextEquals(SecondarySignatureClaimNames.Algorithm)
+            || reader.ValueTextEquals(SecondarySignatureClaimNames.KeyId)
+            || reader.ValueTextEquals(SecondarySignatureClaimNames.Signature);
+
+        private static bool HasAnySecondaryClaim(JsonWebToken token) =>
+            token.HasPayloadClaim(SecondarySignatureClaimNames.Algorithm)
+            || token.HasPayloadClaim(SecondarySignatureClaimNames.KeyId)
+            || token.HasPayloadClaim(SecondarySignatureClaimNames.Signature);
+
         private static SignatureValidationError SecondarySignatureError(string reason, Exception? exception = null) =>
             new SignatureValidationError(
                 new MessageDetail(LogMessages.IDX14352, LogHelper.MarkAsNonPII(reason)),
@@ -143,7 +151,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
         private ValidationError? ValidateSecondarySignature(
             JsonWebToken token,
-            SecondarySignatureValidationParameters? parameters,
+            SecondarySignatureValidationParameters parameters,
             CryptoProviderFactory? cryptoProviderFactory,
             TimeProvider timeProvider,
             TimeSpan clockSkew,
@@ -151,13 +159,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             CallContext? callContext)
         {
             token.SecondarySigningKey = null;
-            if (parameters is null)
-                return null;
 
-            bool present = token.HasPayloadClaim(SecondarySignatureClaimNames.Algorithm)
-                || token.HasPayloadClaim(SecondarySignatureClaimNames.KeyId)
-                || token.HasPayloadClaim(SecondarySignatureClaimNames.Signature);
-            if (!present)
+            if (!HasAnySecondaryClaim(token))
                 return parameters.RequireSignature ? SecondarySignatureError("Required claims are missing.") : null;
 
             if (configuration is null || configuration.SigningKeys.Count == 0)
@@ -281,7 +284,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                         algorithm = value;
                     else if (name == SecondarySignatureClaimNames.KeyId)
                         keyId = value;
-                    else
+                    else if (name == SecondarySignatureClaimNames.Signature)
                     {
                         signature = value;
                         signatureStart = start;
