@@ -317,14 +317,15 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             SecurityKey? secondarySigningKey = null;
             if (validationParameters.SecondarySignatureValidationParameters is { } secondaryParameters)
             {
-                ValidationError? secondaryError = ValidateSecondarySignature(
+                SecondarySignatureResult secondaryResult = ValidateSecondarySignature(
                     jsonWebToken,
                     secondaryParameters,
                     validationParameters.CryptoProviderFactory,
-                    validationParameters.TimeProvider, validationParameters.ClockSkew, configuration, callContext,
-                    out secondarySigningKey);
-                if (secondaryError is not null)
-                    return secondaryError.AddCurrentStackFrame();
+                    validationParameters.TimeProvider, validationParameters.ClockSkew, configuration, callContext);
+                if (secondaryResult.Error is not null)
+                    return secondaryResult.Error.AddCurrentStackFrame();
+
+                secondarySigningKey = secondaryResult.Key;
             }
 
             ValidationResult<ValidatedSignatureKey, ValidationError> signatureKeyResult =

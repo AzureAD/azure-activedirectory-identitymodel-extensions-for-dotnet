@@ -192,12 +192,13 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             SecurityKey? secondarySigningKey;
             try
             {
-                var secondaryError = Saml2SecondarySignature.Validate(samlToken.Assertion, validationParameters.SecondarySignatureValidationParameters,
+                var secondaryResult = Saml2SecondarySignature.Validate(samlToken.Assertion, validationParameters.SecondarySignatureValidationParameters,
                     validationParameters.CryptoProviderFactory, MaximumTokenSizeInBytes, samlToken.Assertion.Id.Value,
-                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew, TelemetryClient, configuration, callContext,
-                    out secondarySigningKey);
-                if (secondaryError is not null)
-                    return secondaryError.AddCurrentStackFrame();
+                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew, TelemetryClient, configuration, callContext);
+                if (secondaryResult.Error is not null)
+                    return secondaryResult.Error.AddCurrentStackFrame();
+
+                secondarySigningKey = secondaryResult.Key;
             }
             catch (Exception exception) when (exception is SecurityTokenException)
             {

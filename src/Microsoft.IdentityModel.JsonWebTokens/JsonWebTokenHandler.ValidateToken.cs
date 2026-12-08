@@ -148,16 +148,15 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 if (isValid && validationParameters.SecondarySignatureValidationParameters is not null)
                 {
                     var validatedToken = (JsonWebToken)tokenValidationResult.SecurityToken;
-                    var secondaryError = ValidateSecondarySignature(
+                    var secondaryResult = ValidateSecondarySignature(
                         validatedToken,
                         validationParameters.SecondarySignatureValidationParameters,
                         validationParameters.CryptoProviderFactory,
-                        validationParameters.TimeProvider, validationParameters.ClockSkew, configuration, null,
-                        out SecurityKey secondarySigningKey);
-                    if (secondaryError is not null)
-                        throw LogHelper.LogExceptionMessage(secondaryError.GetException());
+                        validationParameters.TimeProvider, validationParameters.ClockSkew, configuration, null);
+                    if (secondaryResult.Error is not null)
+                        throw LogHelper.LogExceptionMessage(secondaryResult.Error.GetException());
 
-                    tokenValidationResult.SecondarySigningKey = secondarySigningKey;
+                    tokenValidationResult.SecondarySigningKey = secondaryResult.Key;
 
                     var actorValidationResult = await ValidateActorAsync(
                         validatedToken, validationParameters, cancellationToken).ConfigureAwait(false);

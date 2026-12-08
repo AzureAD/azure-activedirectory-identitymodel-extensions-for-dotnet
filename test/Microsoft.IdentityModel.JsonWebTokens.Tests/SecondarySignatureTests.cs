@@ -993,9 +993,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
         }
 
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public async Task SecondarySignatureOverride_UnsupportedMetadataKey_CanRefresh(bool resultBased)
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public async Task SecondarySignatureOverride_UnsupportedMetadataKey_CanRefresh(bool resultBased, bool deriveKey)
         {
             // Arrange
             using var rsa = RSA.Create();
@@ -1015,7 +1017,17 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             policy.SignatureValidator = (_, _, actualConfiguration, _) =>
             {
                 seen.Add(actualConfiguration);
-                return actualConfiguration.SigningKeys.Single(key => key.KeyId == SecondaryCredentials.Key.KeyId);
+                SecurityKey key = actualConfiguration.SigningKeys.Single(key => key.KeyId == SecondaryCredentials.Key.KeyId);
+                if (!deriveKey)
+                    return key;
+
+                // Equivalent key objects derived from the configuration must still allow refresh.
+                return key switch
+                {
+                    SymmetricSecurityKey symmetric => new SymmetricSecurityKey(symmetric.Key) { KeyId = symmetric.KeyId },
+                    RsaSecurityKey rsaKey => new RsaSecurityKey(rsaKey.Rsa) { KeyId = rsaKey.KeyId },
+                    _ => throw new InvalidOperationException()
+                };
             };
             var handler = new JsonWebTokenHandler();
             var token = new JsonWebToken(handler.CreateToken(Descriptor()));
@@ -1039,14 +1051,17 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             }
 
             Assert.Equal(new BaseConfiguration[] { configuration, refreshedConfiguration }, seen);
-            Assert.Same(SecondaryCredentials.Key, token.SecondarySigningKey);
+            if (deriveKey)
+                Assert.Equal(SecondaryCredentials.Key.KeyId, token.SecondarySigningKey.KeyId);
+            else
+                Assert.Same(SecondaryCredentials.Key, token.SecondarySigningKey);
             Assert.Same(Default.AsymmetricSigningCredentials.Key, token.SigningKey);
         }
 
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public async Task SecondarySignatureOverride_UnsupportedExternalKey_DoesNotRefresh(bool resultBased)
+        public async Task SecondarySignatureOverride_UnsupportedDelegateKey_AllowsRefresh(bool resultBased)
         {
             // Arrange
             using var rsa = RSA.Create();
@@ -1075,7 +1090,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                 parameters.SecondarySignatureValidationParameters = policy;
                 var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, parameters, new CallContext());
                 Assert.False(result.Succeeded);
-                Assert.True(result.Error.IsConfigurationIndependent);
+                Assert.False(result.Error.IsConfigurationIndependent);
             }
             else
             {
@@ -1087,8 +1102,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                 Assert.Null(result.SecondarySigningKey);
             }
 
-            Assert.Equal(1, calls);
-            Assert.Equal(1, manager.GetBaseConfigurationCallCount);
+            // Object identity cannot prove a delegate key is unrelated to the configuration.
+            Assert.Equal(2, calls);
             Assert.Null(token.SecondarySigningKey);
         }
 
