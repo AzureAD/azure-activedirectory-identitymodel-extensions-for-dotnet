@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\build\common.props" />
+  <PropertyGroup>
+    <TargetFrameworks>net472;netstandard2.0;net8.0;net10.0</TargetFrameworks>
+    <Description>Explicit pure ML-DSA signing through SymCrypt. No token handling or backend selection.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- AOT is not claimed until an invoking native consumer has been qualified. -->
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="$(MicrosoftBclCryptographyVersion)" />
+    <PackageReference Include="Microsoft.SymCrypt" Version="$(ApprovedSymCryptVersion)" Condition="'$(ApprovedSymCryptVersion)' != ''" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt;PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+  <!-- Local validation only. Production obtains runtime assets transitively from Microsoft.SymCrypt. -->
+  <ItemGroup Condition="'$(SymCryptNonShippingValidation)' == 'true' and '$(SymCryptValidationAssets)' != ''">
+    <None Include="$(SymCryptValidationAssets)\runtimes\**\*" Pack="true"
+          PackagePath="runtimes\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="RequireApprovedSymCrypt" BeforeTargets="GenerateNuspec">
+    <Error Condition="'$(SymCryptValidationAssets)' != '' and '$(SymCryptNonShippingValidation)' != 'true'"
+           Text="Validation assets must never enter a production package." />
+    <Error Condition="'$(ApprovedSymCryptVersion)' == '' and '$(SymCryptNonShippingValidation)' != 'true'"
+           Text="Production packing requires an approved Microsoft.SymCrypt dependency and version. No native NuGet version is currently approved." />
+    <Error Condition="'$(ApprovedSymCryptVersion)' == '0.0.0'"
+           Text="The official nuspec placeholder 0.0.0 is not an approved native package version." />
+    <Error Condition="'$(SymCryptNonShippingValidation)' == 'true' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(PackageVersion)', '^\d+\.\d+\.\d+-symcrypt-validation\.[0-9A-Za-z.-]+$'))"
+           Text="Local validation packing requires an explicit -symcrypt-validation.* prerelease version." />
+  </Target>
+</Project>

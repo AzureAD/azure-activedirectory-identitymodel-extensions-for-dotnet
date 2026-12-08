@@ -16,6 +16,16 @@ Notwithstanding any other terms, you may reverse engineer this software to the
 extent required to debug changes to any libraries licensed under the GNU Lesser
 General Public License.
 
+SymCrypt validation dependency
+-------------------------------
+
+Local nonshipping validation may use the official microsoft/SymCrypt v103.13.0
+release at commit 286762b7730e2b780678f5ab11fef2b1bad639e0.
+Its unmodified LICENSE.txt and NOTICE.txt accompany each staged native asset.
+This is not approval of a native NuGet version. Before production release,
+verify and preserve the approved Microsoft.SymCrypt package's complete notices
+and servicing information. Do not substitute third-party SymCryptNative.
+
 License notice for Newtonsoft.Json
 -------------------------------
 

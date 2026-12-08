@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net472;net8.0;net10.0</TargetFrameworks>
+    <LangVersion>13</LangVersion>
+    <IsPackable>false</IsPackable>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.IdentityModel.SymCrypt" Version="$(SymCryptValidationVersion)" GeneratePathProperty="true" />
+    <None Include="$(SymCryptValidationAssets)\runtimes\**\*" Condition="'$(SymCryptValidationAssets)' != ''"
+          Link="runtimes\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="SelectInstalledNetstandard" AfterTargets="ResolvePackageAssets" Condition="'$(SymCryptForceNetstandard)' == 'true'">
+    <ItemGroup>
+      <ResolvedCompileFileDefinitions Remove="@(ResolvedCompileFileDefinitions)" Condition="'%(Filename)' == 'Microsoft.IdentityModel.SymCrypt'" />
+      <RuntimeCopyLocalItems Remove="@(RuntimeCopyLocalItems)" Condition="'%(Filename)' == 'Microsoft.IdentityModel.SymCrypt'" />
+    </ItemGroup>
+  </Target>
+  <ItemGroup Condition="'$(SymCryptForceNetstandard)' == 'true'">
+    <Reference Include="Microsoft.IdentityModel.SymCrypt">
+      <HintPath>$(PkgMicrosoft_IdentityModel_SymCrypt)\lib\netstandard2.0\Microsoft.IdentityModel.SymCrypt.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

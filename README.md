@@ -14,6 +14,28 @@ Whether you're building secure APIs, implementing token validation, or managing 
 
 ## Versions
 
+### SymCrypt extraction (local, nonshipping design)
+
+`Microsoft.IdentityModel.SymCrypt` owns explicit, synchronous ML-DSA signing through
+SymCrypt: constrained native loading, ABI binding, original-provider expanded-key
+export, temporary key import, public-key matching, signing, and cleanup. Its narrow
+`SymCryptMlDsa.SignData(MLDsa, byte[], byte[])` API borrows all inputs and reports
+typed failure stages; it does not select a backend, handle JWTs, or depend on MSAL,
+Tokens, Protocols, or logging. Callers must not mutate arrays or dispose the key
+concurrently with signing.
+
+MSAL retains native-first selection, credential acquisition and disposal, JWTs,
+logging, and safe translation to existing MSAL errors. KeyAttestation's existing
+Windows loader remains unchanged. This package does not enable Wilson JWT fallback.
+
+Production packing is blocked until an approved `Microsoft.SymCrypt` dependency
+and version are supplied. Official source version 103.13.0 and nuspec placeholder
+0.0.0 are not approved NuGet versions. Local validation packages are not releases.
+Release order: approved native package, Wilson maintainer-owned normal release,
+then MSAL adoption and clean intended-feed validation of that actual release.
+This branch is for review only; no package publication or production adoption
+is authorized by this implementation.
+
 You can find the release notes for each version [here](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/releases). Older versions can be found [here](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/wiki/Release-Notes).
 
 ## Version Lifecycle and Support Matrix

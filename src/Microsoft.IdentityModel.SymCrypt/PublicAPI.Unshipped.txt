@@ -1,0 +1,16 @@
+Microsoft.IdentityModel.SymCrypt.SymCryptException
+Microsoft.IdentityModel.SymCrypt.SymCryptException.NativeErrorCode.get -> uint?
+Microsoft.IdentityModel.SymCrypt.SymCryptException.OsErrorCode.get -> int?
+Microsoft.IdentityModel.SymCrypt.SymCryptException.Stage.get -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
+Microsoft.IdentityModel.SymCrypt.SymCryptException.SymCryptException(Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage stage, System.Exception innerException = null, uint? nativeErrorCode = null, int? osErrorCode = null) -> void
+Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
+Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Abi = 4 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
+Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Architecture = 1 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
+Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.AssetMissing = 2 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
+Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Export = 5 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
+Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.KeyImport = 6 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
+Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.NativeLoad = 3 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
+Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Platform = 0 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
+Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage.Signing = 7 -> Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage
+Microsoft.IdentityModel.SymCrypt.SymCryptMlDsa
+static Microsoft.IdentityModel.SymCrypt.SymCryptMlDsa.SignData(System.Security.Cryptography.MLDsa key, byte[] expectedPublicKey, byte[] data) -> byte[]
