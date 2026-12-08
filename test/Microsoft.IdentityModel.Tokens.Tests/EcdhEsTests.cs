@@ -97,6 +97,10 @@ namespace Microsoft.IdentityModel.Tokens.Tests
             { SecurityAlgorithms.EcdhEs, SecurityAlgorithms.Aes128Gcm, "u5erXQ6FbY-PwD4mWyQqfQ", "VqqN6vgjbSBcIijNcacQGg" },
             { SecurityAlgorithms.EcdhEs, SecurityAlgorithms.Aes192Gcm, "jwOAN1qz_5uOTrKU91yJ_HuH_t4dWJQd", "7lHSXT1M424WRVgI9WY0gf_ldevLI9Gx" },
             { SecurityAlgorithms.EcdhEs, SecurityAlgorithms.Aes256Gcm, "sn4a5FuGA19w_9WEuHo1U71fFW7At1TNTQ909lYtNTU", "_VpjYu4u855R2KndssmFBzkLWo9qO8FK9HxH0bWOO2A" },
+            // ECDH-ES with AES-CBC-HMAC derives combined authentication and encryption keys of 256, 384, or 512 bits.
+            { SecurityAlgorithms.EcdhEs, SecurityAlgorithms.Aes128CbcHmacSha256, "9BOt8XlWPLc2HlT-6e9ULUCHzjNTgW_oQfIJoXL62GI", "pFbcswReTQoJg4PpP0Jaue8uwkpyajoYE7Pb-cbRzcM" },
+            { SecurityAlgorithms.EcdhEs, SecurityAlgorithms.Aes192CbcHmacSha384, "9xZuyOr8V34EBLhL0kjzM_6wua0NuoabvQr0B8PYU1Vy-sKzix0FrDctT8pOuLQa", "YFl7v565kcUWLxnzcownRAp0YC-ias5IeWtqkyLdE8vCbVC-M0KZLcy0XIGntdW3" },
+            { SecurityAlgorithms.EcdhEs, SecurityAlgorithms.Aes256CbcHmacSha512, "PwLneEx4vxan6p1dYjR71gC_JHjkl6FZ71ZLTS5LoShzbDzjECiuWuFHk8Ntc3jucAYqx9hv6sy_LtLl699QLQ", "OYaqefY5ZCDlgOXTiQ9iP-5dRSIweSnrme40JaAB7MF1sXVOP7ZEzoJQNLViUj6aiAa8qNdq-oYem3lRWAMiXQ" },
             { SecurityAlgorithms.EcdhEsA128kw, SecurityAlgorithms.Aes128CbcHmacSha256, "vYCTzYEM5pJykuaMrfH9Gw", "PPIpxRmqlZFiLBGVFGOyWg" },
             { SecurityAlgorithms.EcdhEsA192kw, SecurityAlgorithms.Aes128CbcHmacSha256, "XXUEbSIsuyHQovR0GdSVUJuyQe6mA9Yf", "DWUs0735lRAx63PAf1WYN_bKTaKsqlSB" },
             { SecurityAlgorithms.EcdhEsA256kw, SecurityAlgorithms.Aes128CbcHmacSha256, "iauDhjN1eAW9Z4yxZPJCd3aCTo94QVLyN0cJZEmSH0Y", "jPbrGa9q4JbGATtcezUK3KuIZ-Jvwo-npGamnceSVSE" }
