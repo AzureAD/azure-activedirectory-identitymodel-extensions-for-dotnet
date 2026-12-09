@@ -1,4 +1,8 @@
 const Microsoft.IdentityModel.JsonWebTokens.JwtRegisteredClaimNames.Act = "act" -> string
+Microsoft.IdentityModel.JsonWebTokens.SecondarySignatureClaimNames
+const Microsoft.IdentityModel.JsonWebTokens.SecondarySignatureClaimNames.Algorithm = "xms_alg2" -> string
+const Microsoft.IdentityModel.JsonWebTokens.SecondarySignatureClaimNames.KeyId = "xms_kid2" -> string
+const Microsoft.IdentityModel.JsonWebTokens.SecondarySignatureClaimNames.Signature = "xms_sig2" -> string
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler.DecryptTokenWithConfigurationAsync(Microsoft.IdentityModel.JsonWebTokens.JsonWebToken jwtToken, Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string>
 static Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler.MaxActorChainLength.get -> int
 static Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler.MaxActorChainLength.set -> void

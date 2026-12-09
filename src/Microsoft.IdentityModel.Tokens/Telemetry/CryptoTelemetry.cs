@@ -23,12 +23,24 @@ public static class CryptoTelemetry
     /// </summary>
     /// <param name="enable">Indicates whether to enable signature validation telemetry.</param>
     /// <param name="trackedIssuers">An optional list of issuer hosts to track in telemetry. Issuers not in this list will be reported as "other".</param>
+    /// <remarks>
+    /// Primary and secondary outcomes share the signature-validation counter and have a SignatureType dimension,
+    /// including Primary on primary-only events. Filter on Primary to retain primary-only counts and rates.
+    /// Accepted secondary validation overrides count as successful validations, not necessarily cache hits.
+    /// </remarks>
     public static void EnableSignatureValidationTelemetry(
         bool enable,
         string[]? trackedIssuers)
     {
         RecordSignatureValidationTelemetry = enable;
         TrackedIssuers = trackedIssuers ?? Array.Empty<string>();
+    }
+
+    internal static void RecordSecondarySignatureValidation(
+        ITelemetryClient telemetryClient, string errorType, string? issuer, string? algorithm, SecurityKey? key)
+    {
+        if (RecordSignatureValidationTelemetry)
+            telemetryClient.IncrementSignatureValidationCounter(errorType, issuer, algorithm, key, true);
     }
 
     /// <summary>
