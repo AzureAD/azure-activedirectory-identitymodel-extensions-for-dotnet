@@ -23,13 +23,16 @@ key material without a .NET `MLDsa` instance. The package does not select a
 backend, load certificate credentials, handle JWTs, or depend on MSAL, Tokens,
 Protocols, or logging.
 
-MSAL retains native-first selection, credential acquisition and disposal, JWTs,
-logging, and safe translation to existing MSAL errors. KeyAttestation's existing
-Windows loader remains unchanged. This package does not enable Wilson JWT fallback.
+Downstream consumers such as MSAL remain responsible for native-first selection,
+credential acquisition and disposal, JWTs, logging, and error translation.
+This package does not change KeyAttestation or enable Wilson JWT fallback.
 
-Production packing is blocked until an approved `Microsoft.SymCrypt` dependency
-and version are supplied. Official source version 103.13.0 and nuspec placeholder
-0.0.0 are not approved NuGet versions. Local validation packages are not releases.
+The package references the published native preview
+`Microsoft.Native.Cryptography.SymCrypt.SymCrypt` version
+`103.13.1-git4862cabd.166581233` transitively; it does not embed native archives.
+While that dependency is a prerelease, packing requires a prerelease managed
+package. Preview availability is not production approval, and local validation
+packages are not releases.
 Release order: approved native package, Wilson maintainer-owned normal release,
 then MSAL adoption and clean intended-feed validation of that actual release.
 This branch is for review only; no package publication or production adoption

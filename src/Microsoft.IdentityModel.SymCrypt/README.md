@@ -35,31 +35,43 @@ failure. Correct deployment and restart after initialization failure. Assets are
 loaded only from absolute host native-probe paths or application deployment paths,
 never CWD, PATH, or downloads.
 
-The solution's ordinary test lane excludes tests tagged `SymCryptNative`. The
-dedicated native lane stages the checksum-pinned 103.13.0 release binary and
-runs those tests without using a production native NuGet package.
+## Native dependency
 
-**Not released.** Production packing requires an approved `Microsoft.SymCrypt`
-version. Source tag 103.13.0 and nuspec placeholder 0.0.0 are not such a version.
-Explicit local `-symcrypt-validation.*` packages may include pinned official
-validation assets only when `SymCryptNonShippingValidation=true` and an explicit
-`SymCryptValidationAssets` directory are supplied. Never publish them. This is
-not validation of an approved native NuGet dependency or its deployment targets.
-The Wilson maintainers own normal production release after native approval.
-MSAL adoption then requires the actual published Wilson package and clean
-intended-feed validation. A local Windows x64 .NET 10 NativeAOT invoking consumer
-passed for all three variants; this is not cross-platform AOT or release
-qualification. ARM64 execution remains unqualified.
+The package has a normal transitive dependency on
+[`Microsoft.Native.Cryptography.SymCrypt.SymCrypt` 103.13.1-git4862cabd.166581233](https://www.nuget.org/packages/Microsoft.Native.Cryptography.SymCrypt.SymCrypt/103.13.1-git4862cabd.166581233).
+Its version is centralized in `build/dependencies.props`. Native binaries are
+not copied into or repackaged by the managed NuGet package.
 
-Local actual-package validation also passed on Debian 13.7 x64, OpenSSL 3.5.7,
-and .NET 10 (ordinary, RID and single-file deployment). On that host .NET 8
-cannot generate the native ML-DSA credential; its successful expanded-only
-fixture interop, including the netstandard asset, proves direct signing only.
-It does not establish certificate acquisition, natural fallback, or live
-token-service acceptance.
+The native preview supplies `win-x64`, `win-arm64`, `linux-x64`, and `linux-arm64`
+runtime assets; Linux includes an unversioned `libsymcrypt.so`. Windows native
+assets also include import libraries and debugging symbols. NuGet and the .NET
+SDK select and deploy these assets. For a Windows x64 .NET Framework executable,
+set `PlatformTarget` to `x64` so restore selects matching native assets. No custom
+copy target bypasses NuGet's asset filtering.
 
-In the current validation package, NuGet `ExcludeAssets="native"` on this package
-removes its native assets. Filtering only an upstream dependency edge works only
+NuGet `ExcludeAssets="native"` on this package suppresses native deployment while
+retaining its managed API. Calling a native operation without deployed assets
+reports `SymCryptFailureStage.AssetMissing`. Filtering an upstream edge works only
 when no unfiltered alternative dependency path restores those assets. Removing
-the filter re-enables deployment. This is not a custom `native=false` switch;
-repeat these checks against the actual approved native dependency before release.
+the filter re-enables deployment. This is not a custom `native=false` switch.
+
+## Validation and release status
+
+The solution's ordinary test lane excludes tests tagged `SymCryptNative`. The
+dedicated native lane runs those tests against the published NuGet dependency,
+not the older archive fixture. `build/symcrypt/test-package.ps1` exercises an
+actual managed nupkg and its transitive native dependency using a fresh package
+cache. It checks the native package signature, loaded DLL hashes, Windows x64
+deployment modes, and native exclusion/re-enablement on each consumer TFM.
+.NET Framework execution requires a fully signed managed validation assembly;
+the repository's default delay-signed build is not a production-signed package.
+
+**Not released.** This native dependency is a prerelease, not production
+qualification. Packing requires a prerelease managed package while the native
+dependency remains a prerelease. Archive embedding through
+`SymCryptValidationAssets` is rejected. Local validation packages are not releases.
+Production adoption still requires native approval, the Wilson maintainers'
+normal release, and downstream validation against that actual published package.
+Previous archive-based results do not qualify this dependency or the current
+API. ARM64, NativeAOT, MSAL integration, and live token-service acceptance remain
+separate qualification work.

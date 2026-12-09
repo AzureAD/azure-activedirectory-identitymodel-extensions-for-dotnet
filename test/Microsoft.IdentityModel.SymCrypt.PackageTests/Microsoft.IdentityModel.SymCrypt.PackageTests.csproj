@@ -12,10 +12,9 @@
     <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.IdentityModel.SymCrypt" Version="$(SymCryptValidationVersion)" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.IdentityModel.SymCrypt" Version="$(SymCryptValidationVersion)" GeneratePathProperty="true"
+                      ExcludeAssets="$(SymCryptExcludeAssets)" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="$(MicrosoftBclCryptographyVersion)" />
-    <None Include="$(SymCryptValidationAssets)\runtimes\**\*" Condition="'$(SymCryptValidationAssets)' != ''"
-          Link="runtimes\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="SelectInstalledNetstandard" AfterTargets="ResolvePackageAssets" Condition="'$(SymCryptForceNetstandard)' == 'true'">
     <ItemGroup>

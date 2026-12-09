@@ -10,23 +10,18 @@
     <IsAotCompatible>false</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.SymCrypt" Version="$(ApprovedSymCryptVersion)" Condition="'$(ApprovedSymCryptVersion)' != ''" />
+    <PackageReference Include="Microsoft.Native.Cryptography.SymCrypt.SymCrypt" Version="$(MicrosoftNativeSymCryptVersion)" />
     <AdditionalFiles Include="PublicAPI.Shipped.txt;PublicAPI.Unshipped.txt;InternalAPI.Unshipped.txt" />
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
-  <!-- Local validation only. Production obtains runtime assets transitively from Microsoft.SymCrypt. -->
-  <ItemGroup Condition="'$(SymCryptNonShippingValidation)' == 'true' and '$(SymCryptValidationAssets)' != ''">
-    <None Include="$(SymCryptValidationAssets)\runtimes\**\*" Pack="true"
-          PackagePath="runtimes\%(RecursiveDir)%(Filename)%(Extension)" />
-  </ItemGroup>
-  <Target Name="RequireApprovedSymCrypt" BeforeTargets="GenerateNuspec">
-    <Error Condition="'$(SymCryptValidationAssets)' != '' and '$(SymCryptNonShippingValidation)' != 'true'"
-           Text="Validation assets must never enter a production package." />
-    <Error Condition="'$(ApprovedSymCryptVersion)' == '' and '$(SymCryptNonShippingValidation)' != 'true'"
-           Text="Production packing requires an approved Microsoft.SymCrypt dependency and version. No native NuGet version is currently approved." />
-    <Error Condition="'$(ApprovedSymCryptVersion)' == '0.0.0'"
-           Text="The official nuspec placeholder 0.0.0 is not an approved native package version." />
-    <Error Condition="'$(SymCryptNonShippingValidation)' == 'true' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(PackageVersion)', '^\d+\.\d+\.\d+-symcrypt-validation\.[0-9A-Za-z.-]+$'))"
-           Text="Local validation packing requires an explicit -symcrypt-validation.* prerelease version." />
+  <Target Name="ValidateSymCryptDependency" BeforeTargets="CollectPackageReferences;GenerateNuspec">
+    <Error Condition="'$(MicrosoftNativeSymCryptVersion)' == '' or '$(MicrosoftNativeSymCryptVersion)' == '0.0.0'"
+           Text="An explicit published Microsoft.Native.Cryptography.SymCrypt.SymCrypt version is required." />
+  </Target>
+  <Target Name="ValidateSymCryptPackage" BeforeTargets="GenerateNuspec">
+    <Error Condition="'$(SymCryptValidationAssets)' != ''"
+           Text="Native assets must flow from the SymCrypt NuGet dependency, not be embedded from validation archives." />
+    <Error Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(MicrosoftNativeSymCryptVersion)', '^[^+]+-')) and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(PackageVersion)', '^[^+]+-'))"
+           Text="A prerelease SymCrypt dependency requires a prerelease Microsoft.IdentityModel.SymCrypt package." />
   </Target>
 </Project>

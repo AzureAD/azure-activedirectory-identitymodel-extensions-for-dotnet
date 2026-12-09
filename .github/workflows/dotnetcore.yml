@@ -61,8 +61,5 @@ jobs:
     - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
       with:
         global-json-file: ./global.json
-    - name: Run with pinned native validation assets
-      run: |
-        $assets = Join-Path $env:RUNNER_TEMP 'symcrypt'
-        .\build\symcrypt\get-symcrypt-validation-assets.ps1 -RuntimeIdentifier win-x64 -OutputDirectory $assets
-        dotnet test test\Microsoft.IdentityModel.SymCrypt.Tests -f net10.0 --filter 'SymCryptNative=true' "-p:SymCryptValidationAssets=$assets"
+    - name: Run with the published native NuGet dependency
+      run: dotnet test test\Microsoft.IdentityModel.SymCrypt.Tests -f net10.0 --filter 'SymCryptNative=true'
