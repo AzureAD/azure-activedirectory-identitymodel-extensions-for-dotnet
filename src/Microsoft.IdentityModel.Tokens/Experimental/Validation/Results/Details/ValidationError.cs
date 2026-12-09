@@ -99,6 +99,12 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
         /// </summary>
         public ValidationFailureType FailureType { get; }
 
+        // A new metadata snapshot cannot repair fixed proof or policy failures.
+        internal bool IsConfigurationIndependent { get; set; }
+
+        // Secondary failures must not use the primary key ID to select recovery snapshots.
+        internal string? ConfigurationRecoveryKeyId { get; set; }
+
         /// <summary>
         /// Gets the inner exception that occurred.
         /// </summary>

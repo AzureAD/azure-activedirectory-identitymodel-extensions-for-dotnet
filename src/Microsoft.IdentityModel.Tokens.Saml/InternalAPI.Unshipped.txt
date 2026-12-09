@@ -22,3 +22,16 @@ const Microsoft.IdentityModel.Tokens.Saml2.LogMessages.IDX13004 = "IDX13004: Una
 const Microsoft.IdentityModel.Tokens.Saml2.LogMessages.IDX13111 = "IDX13111: SAML2 assertion nesting bound exceeded (depth: '{0}', bound: '{1}')." -> string
 Microsoft.IdentityModel.Tokens.Saml.BoundedXmlDictionaryReaderQuotas
 static Microsoft.IdentityModel.Tokens.Saml.BoundedXmlDictionaryReaderQuotas.Quotas.get -> System.Xml.XmlDictionaryReaderQuotas
+const Microsoft.IdentityModel.Tokens.Saml2.LogMessages.IDX13960 = "IDX13960: SAML2 secondary signature is missing, malformed, untrusted, or invalid for the assertion-only nested v1 profile." -> string
+const Microsoft.IdentityModel.Tokens.Saml2.Saml2SecondarySignature.Namespace = "urn:Microsoft:identity:saml:secondary-signature:v1" -> string
+const Microsoft.IdentityModel.Tokens.Saml2.Saml2SecondarySignature.Profile = "urn:Microsoft:identity:saml:secondary-signature:assertion-nested-sha512-exc-c14n:v1" -> string
+Microsoft.IdentityModel.Tokens.Saml2.Saml2Assertion.SecondarySigningCredentials.get -> Microsoft.IdentityModel.Tokens.SigningCredentials
+Microsoft.IdentityModel.Tokens.Saml2.Saml2Assertion.SecondarySigningCredentials.set -> void
+Microsoft.IdentityModel.Tokens.Saml2.Saml2SecondarySignature
+Microsoft.IdentityModel.Tokens.Saml2.Saml2Serializer.WriteAssertionCore(System.Xml.XmlWriter writer, Microsoft.IdentityModel.Tokens.Saml2.Saml2Assertion assertion, bool sign) -> void
+static Microsoft.IdentityModel.Tokens.Saml2.Saml2SecondarySignature.ValidateCredentials(Microsoft.IdentityModel.Tokens.SigningCredentials primary, Microsoft.IdentityModel.Tokens.SigningCredentials secondary) -> void
+static Microsoft.IdentityModel.Tokens.Saml2.Saml2SecondarySignature.Write(System.Xml.XmlWriter writer, Microsoft.IdentityModel.Tokens.Saml2.Saml2Assertion assertion, Microsoft.IdentityModel.Tokens.Saml2.Saml2Serializer serializer, Microsoft.IdentityModel.Xml.DSigSerializer dsigSerializer) -> void
+static Microsoft.IdentityModel.Tokens.Saml2.Saml2SecondarySignature.Validate(Microsoft.IdentityModel.Tokens.Saml2.Saml2Assertion assertion, Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters parameters, Microsoft.IdentityModel.Tokens.CryptoProviderFactory cryptoProviderFactory, int maximumSize, string consumedId, Microsoft.IdentityModel.Tokens.SecurityToken securityToken, System.TimeProvider timeProvider, System.TimeSpan clockSkew, Microsoft.IdentityModel.Telemetry.ITelemetryClient telemetryClient, Microsoft.IdentityModel.Tokens.BaseConfiguration configuration, Microsoft.IdentityModel.Tokens.CallContext callContext) -> Microsoft.IdentityModel.Tokens.SecondarySignatureResult
+static Microsoft.IdentityModel.Tokens.Saml.SamlTokenUtilities.PopulateValidationParametersWithConfiguration(Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters, Microsoft.IdentityModel.Tokens.BaseConfiguration configuration) -> Microsoft.IdentityModel.Tokens.TokenValidationParameters
+static Microsoft.IdentityModel.Tokens.Saml2.Saml2SecondarySignature.ComputeDigest(byte[] canonicalBytes, int[] boundaries) -> byte[]
+static Microsoft.IdentityModel.Tokens.Saml2.Saml2SecondarySignature.LoadCanonical(byte[] canonicalBytes, int maximumSize, out int[] boundaries) -> System.Xml.XmlDocument
