@@ -254,6 +254,9 @@ namespace Microsoft.IdentityModel.Tokens
                 if (x509Key.MlDsaPublicKey != null)
                     return MlDsaSecurityKey.GetAlgorithmName(x509Key.MlDsaPublicKey.Algorithm) == algorithm;
 
+                if (x509Key.PublicKey is ECDsa)
+                    return IsSupportedEcdsaAlgorithm(algorithm);
+
                 if (x509Key.PublicKey as RSA == null)
                     return false;
 
