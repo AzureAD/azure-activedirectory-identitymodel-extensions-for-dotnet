@@ -100,6 +100,12 @@ namespace Microsoft.IdentityModel.Tokens
         public SigningCredentials SigningCredentials { get; set; }
 
         /// <summary>
+        /// Gets or sets optional secondary signing credentials for the JsonWebTokenHandler and Saml2SecurityTokenHandler proofs of concept.
+        /// Requires primary signing credentials and a non-empty secondary key ID.
+        /// </summary>
+        public SigningCredentials SecondarySigningCredentials { get; set; }
+
+        /// <summary>
         /// Gets or sets the <see cref="ClaimsIdentity"/>.
         /// If both <see cref="Claims"/> and <see cref="Subject"/> are set, the claim values in Subject will be combined with the values
         /// in Claims. The values found in Claims take precedence over those found in Subject, so any duplicate

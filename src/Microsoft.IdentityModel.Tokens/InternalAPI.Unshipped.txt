@@ -2,3 +2,29 @@
 *REMOVED*Microsoft.IdentityModel.Tokens.TokenValidationParameters.IssuerValidatorAsync.get -> Microsoft.IdentityModel.Tokens.IssuerValidatorAsync
 *REMOVED*Microsoft.IdentityModel.Tokens.TokenValidationParameters.IssuerValidatorAsync.set -> void
 *REMOVED*virtual Microsoft.IdentityModel.Tokens.IssuerValidatorAsync.Invoke(string issuer, Microsoft.IdentityModel.Tokens.SecurityToken securityToken, Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters) -> System.Threading.Tasks.ValueTask<string>
+Microsoft.IdentityModel.Tokens.Experimental.ValidationError.IsConfigurationIndependent.get -> bool
+Microsoft.IdentityModel.Tokens.Experimental.ValidationError.IsConfigurationIndependent.set -> void
+Microsoft.IdentityModel.Tokens.Experimental.ValidationError.ConfigurationRecoveryKeyId.get -> string
+Microsoft.IdentityModel.Tokens.Experimental.ValidationError.ConfigurationRecoveryKeyId.set -> void
+static Microsoft.IdentityModel.Tokens.TokenUtilities.IsRecoverableSecondarySignatureConfiguration(string keyId, Microsoft.IdentityModel.Tokens.BaseConfiguration currentConfiguration, Microsoft.IdentityModel.Tokens.BaseConfiguration lkgConfiguration) -> bool
+static Microsoft.IdentityModel.Tokens.TokenUtilities.IsRecoverableValidationError(Microsoft.IdentityModel.Tokens.Experimental.ValidationError validationError, bool configContainsDecryptionKeys) -> bool
+Microsoft.IdentityModel.Tokens.SecurityToken.SecondarySigningKey.set -> void
+Microsoft.IdentityModel.Tokens.TokenValidationResult.SecondarySigningKey.set -> void
+Microsoft.IdentityModel.Tokens.Experimental.ValidatedToken.ValidatedSecondarySignatureKey.set -> void
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10286 = "IDX10286: Secondary SignatureValidator did not return a key whose key ID matches the secondary proof." -> string
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10283 = "IDX10283: Secondary SignatureValidator threw an exception, see inner exception." -> string
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10284 = "IDX10284: Secondary SignatureValidator returned a null signing key." -> string
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10285 = "IDX10285: Secondary signature algorithm '{0}' is not supported by the returned key." -> string
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10279 = "IDX10279: Secondary AlgorithmValidator returned false for algorithm '{0}', securityKey: '{1}'." -> string
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10280 = "IDX10280: Secondary AlgorithmValidator threw an exception, see inner exception." -> string
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10281 = "IDX10281: Secondary SigningKeyValidator returned false, securityKey: '{0}'." -> string
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10282 = "IDX10282: Secondary SigningKeyValidator threw an exception, see inner exception." -> string
+static Microsoft.IdentityModel.Tokens.Validators.ValidateSecondaryAlgorithm(string algorithm, Microsoft.IdentityModel.Tokens.SecurityKey key, Microsoft.IdentityModel.Tokens.SecurityToken token, Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters validationParameters) -> Microsoft.IdentityModel.Tokens.Experimental.ValidationError
+static Microsoft.IdentityModel.Tokens.Validators.ValidateSecondarySigningKey(Microsoft.IdentityModel.Tokens.SecurityKey key, Microsoft.IdentityModel.Tokens.SecurityToken token, Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters validationParameters, System.TimeProvider timeProvider, System.TimeSpan clockSkew) -> Microsoft.IdentityModel.Tokens.Experimental.ValidationError
+static Microsoft.IdentityModel.Tokens.Validators.ValidateSignatureKey(Microsoft.IdentityModel.Tokens.SecurityKey securityKey, System.DateTime utcNow, System.TimeSpan clockSkew) -> Microsoft.IdentityModel.Tokens.Experimental.ValidationResult<Microsoft.IdentityModel.Tokens.Experimental.ValidatedSignatureKey, Microsoft.IdentityModel.Tokens.Experimental.ValidationError>
+const Microsoft.IdentityModel.Telemetry.TelemetryConstants.SignatureTypeTag = "SignatureType" -> string
+const Microsoft.IdentityModel.Telemetry.TelemetryConstants.PrimarySignature = "Primary" -> string
+const Microsoft.IdentityModel.Telemetry.TelemetryConstants.SecondarySignature = "Secondary" -> string
+Microsoft.IdentityModel.Telemetry.ITelemetryClient.IncrementSignatureValidationCounter(string errorType, string issuer, string algorithm, Microsoft.IdentityModel.Tokens.SecurityKey key, bool isSecondary) -> void
+Microsoft.IdentityModel.Telemetry.TelemetryClient.IncrementSignatureValidationCounter(string errorType, string issuer, string algorithm, Microsoft.IdentityModel.Tokens.SecurityKey key, bool isSecondary) -> void
+static Microsoft.IdentityModel.Telemetry.CryptoTelemetry.RecordSecondarySignatureValidation(Microsoft.IdentityModel.Telemetry.ITelemetryClient telemetryClient, string errorType, string? issuer, string? algorithm, Microsoft.IdentityModel.Tokens.SecurityKey? key) -> void
