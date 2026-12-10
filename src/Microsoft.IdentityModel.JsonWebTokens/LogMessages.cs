@@ -55,5 +55,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         internal const string IDX14313 = "IDX14313: Unable to deserialize the 'act' claim. Exception faced while using the custom delegate to deserialize the 'act' claim. Nested exception is: {0}";
         internal const string IDX14314 = "IDX14314: The 'act' claim must be a JSON object.";
         internal const string IDX14317 = "IDX14317: JsonWebTokenHandler.MaxActorChainLength must be greater than or equal to 1. Value provided was: '{0}'.";
+
+        // secondary signature creation / validation
+        internal const string IDX14350 = "IDX14350: Secondary signing requires primary signing credentials, a secondary key ID and a signing algorithm.";
+        internal const string IDX14351 = "IDX14351: Secondary signature claims are reserved when secondary signing is enabled.";
+        internal const string IDX14352 = "IDX14352: Secondary signature validation failed: {0}";
+        internal const string IDX14353 = "IDX14353: The secondary signature destination was too small.";
     }
 }

@@ -23,6 +23,17 @@ namespace Microsoft.IdentityModel.TestUtils
         private Exception _exToThrowOnFirstGet;
 
         /// <summary>
+        /// Gets the number of base-configuration reads.
+        /// </summary>
+        public int GetBaseConfigurationCallCount { get; private set; }
+
+        /// <summary>
+        /// Gets or sets the configuration returned after the first base-configuration read.
+        /// When null, reads use the current configuration as usual.
+        /// </summary>
+        public T SubsequentConfiguration { get; set; }
+
+        /// <summary>
         /// Gets or sets the refreshed configuration. Use with RequestRefresh to simulate data transmission.
         /// </summary>
         public T RefreshedConfiguration
@@ -125,13 +136,14 @@ namespace Microsoft.IdentityModel.TestUtils
         /// <returns>Configuration of type T.</returns>
         public override Task<BaseConfiguration> GetBaseConfigurationAsync(CancellationToken cancel)
         {
+            GetBaseConfigurationCallCount++;
             if (_exToThrowOnFirstGet != null && _firstGet)
             {
                 _firstGet = false;
                 throw _exToThrowOnFirstGet;
             }
 
-            return Task.FromResult(_configuration as BaseConfiguration);
+            return Task.FromResult((GetBaseConfigurationCallCount > 1 ? SubsequentConfiguration ?? _configuration : _configuration) as BaseConfiguration);
         }
 
         /// <summary>
