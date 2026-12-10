@@ -85,6 +85,16 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
         /// The <see cref="SecurityKey"/> that was used to validate the signature.
         /// </summary>
         public SecurityKey? ValidatedSignatureKey { get; internal set; }
+
+        /// <summary>
+        /// The <see cref="SecurityKey"/> that validated the secondary signature, or <see langword="null"/> when
+        /// no secondary signature was validated.
+        /// </summary>
+        /// <remarks>
+        /// Unlike <see cref="SecurityToken.SecondarySigningKey"/>, this value belongs to this result and is not changed
+        /// by later or concurrent validation of the same token instance.
+        /// </remarks>
+        public SecurityKey? ValidatedSecondarySignatureKey { get; internal set; }
         #endregion
 
         #region Claims

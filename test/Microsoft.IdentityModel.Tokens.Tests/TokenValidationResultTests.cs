@@ -22,8 +22,8 @@ namespace Microsoft.IdentityModel.Tokens.Tests
             TokenValidationResult tokenValidationResult = new TokenValidationResult();
             Type type = typeof(TokenValidationResult);
             PropertyInfo[] properties = type.GetProperties();
-            if (properties.Length != 10)
-                Assert.Fail("Number of public fields has changed from 10 to: " + properties.Length + ", adjust tests");
+            if (properties.Length != 11)
+                Assert.Fail("Number of public fields has changed from 11 to: " + properties.Length + ", adjust tests");
 
             GetSetContext context =
                 new GetSetContext
