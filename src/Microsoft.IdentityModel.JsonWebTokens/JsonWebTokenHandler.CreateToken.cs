@@ -178,6 +178,9 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                         setdefaultTimesOnTokenCreation,
                         tokenLifetimeInMinutes);
 
+                    if (tokenDescriptor.SecondarySigningCredentials is not null)
+                        AddSecondarySignature(utf8ByteMemoryStream, headerLength, writer, tokenDescriptor);
+
                     // mark end of payload
                     int payloadEnd = (int)utf8ByteMemoryStream.Length;
                     int signatureSize = 0;
