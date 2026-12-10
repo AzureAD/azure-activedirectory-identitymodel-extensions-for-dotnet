@@ -215,7 +215,6 @@ public class CwtTokenHandlerTests
     [Theory]
     [InlineData("duplicate-role")]
     [InlineData("duplicate-scope")]
-    [InlineData("unknown-label")]
     [InlineData("oversized-label")]
     [InlineData("bad-uuid")]
     [InlineData("bad-ip")]
@@ -238,8 +237,6 @@ public class CwtTokenHandlerTests
                     writer.WriteTextString("roles"); writer.WriteStartArray(0); writer.WriteEndArray(); break;
                 case "duplicate-scope":
                     writer.WriteTextString("scope"); writer.WriteTextString("admin"); break;
-                case "unknown-label":
-                    writer.WriteInt32(-65551); writer.WriteTextString("unknown"); break;
                 case "oversized-label":
                     writer.WriteUInt64(ulong.MaxValue); writer.WriteTextString("unknown"); break;
                 case "bad-uuid":
@@ -288,6 +285,60 @@ public class CwtTokenHandlerTests
     }
 
     [Theory]
+    [InlineData(-68011, "text", "cwt_claim_-68011", "new-claim")]
+    [InlineData(-67000, "text", "cwt_claim_-67000", "new-claim")]
+    [InlineData(-65551, "text", "cwt_claim_-65551", "new-claim")]
+    [InlineData(-69000, "integer", "cwt_claim_-69000", "42")]
+    [InlineData(10, "bytes", "cwt_claim_10", "AQID")]
+    [InlineData(-68011, "text-array", "cwt_claim_-68011", "a|b")]
+    [InlineData(-68011, "map", "cwt_claim_-68011", "oWFhAQ")]
+    public async Task UnknownIntegerLabels_ValidateAndProjectSyntheticClaims(long label, string shape, string claimType, string expected)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateEstsToken(writeExtension: writer =>
+        {
+            writer.WriteInt64(label);
+            switch (shape)
+            {
+                case "text": writer.WriteTextString("new-claim"); break;
+                case "integer": writer.WriteInt32(42); break;
+                case "bytes": writer.WriteByteString(new byte[] { 1, 2, 3 }); break;
+                case "text-array":
+                    writer.WriteStartArray(2); writer.WriteTextString("a"); writer.WriteTextString("b"); writer.WriteEndArray(); break;
+                case "map":
+                    writer.WriteStartMap(1); writer.WriteTextString("a"); writer.WriteInt32(1); writer.WriteEndMap(); break;
+            }
+        }, extensionCount: 1);
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.Equal(expected, string.Join("|", result.ClaimsIdentity.FindAll(claimType).Select(c => c.Value)));
+    }
+
+    [Fact]
+    public async Task UnknownIntegerLabel_DuplicateOfSyntheticNameIsRejected()
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateEstsToken(writeExtension: writer =>
+        {
+            writer.WriteTextString("cwt_claim_-68011"); writer.WriteTextString("first");
+            writer.WriteInt32(-68011); writer.WriteTextString("second");
+        }, extensionCount: 2);
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        Assert.False(result.IsValid);
+        Assert.IsType<SecurityTokenMalformedException>(result.Exception);
+    }
+
+    [Theory]
     [InlineData("roles")]
     [InlineData("ROLES")]
     [InlineData("tid")]
@@ -295,6 +346,7 @@ public class CwtTokenHandlerTests
     [InlineData("uti")]
     [InlineData("cnf")]
     [InlineData("ext_map")]
+    [InlineData("CWT_CLAIM_-68011")]
     public async Task EstsExtensionMap_CannotShadowRegisteredClaimsOrAliases(string name)
     {
         // Arrange

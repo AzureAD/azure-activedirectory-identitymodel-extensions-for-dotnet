@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace Microsoft.IdentityModel.CborWebTokens;
 
@@ -53,15 +54,21 @@ internal static class CwtClaimTypeMapping
 
     private static readonly HashSet<string> ProtectedExtensionClaimNames = CreateProtectedExtensionClaimNames();
 
-    internal static string GetClaimName(int label)
+    internal const string UnknownClaimPrefix = "cwt_claim_";
+
+    // Registry MSFT-ID-CWT-CLAIMS-001 §4.5: an unrecognized label must not fail validation, so it is
+    // projected under a synthetic name. A label marked critical is rejected by the protected header check.
+    internal static string GetClaimName(long label, out bool isKnown)
     {
-        if (IanaClaimNamesByLabel.TryGetValue(label, out var name)
-            || MicrosoftClaimNamesByLabel.TryGetValue(label, out name))
-            return name;
-        throw new FormatException("Unknown label in experimental claims profile.");
+        string? name = null;
+        isKnown = label is >= int.MinValue and <= int.MaxValue
+            && (IanaClaimNamesByLabel.TryGetValue((int)label, out name)
+                || MicrosoftClaimNamesByLabel.TryGetValue((int)label, out name));
+        return isKnown ? name! : UnknownClaimPrefix + label.ToString(CultureInfo.InvariantCulture);
     }
 
-    internal static bool IsProtectedExtensionClaimName(string name) => ProtectedExtensionClaimNames.Contains(name);
+    internal static bool IsProtectedExtensionClaimName(string name) =>
+        ProtectedExtensionClaimNames.Contains(name) || name.StartsWith(UnknownClaimPrefix, StringComparison.OrdinalIgnoreCase);
 
     private static HashSet<string> CreateProtectedExtensionClaimNames()
     {

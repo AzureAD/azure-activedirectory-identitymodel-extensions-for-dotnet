@@ -19,8 +19,13 @@ The reader additionally recognizes the proposed Microsoft private-use labels:
 | -68000 through -68010 | `rh`, `roles`, `groups`, `wids`, `hasgroups`, `idtyp`, `amr`, `acrs`, `ipaddr`, `xms_tcdt`, `xms_idrel` |
 
 These are experimental issuer-contract mappings, not IANA registrations or a
-stable Microsoft protocol commitment. Unknown integer labels, including
-unassigned/tombstoned labels, are rejected.
+stable Microsoft protocol commitment. Following the registry forward-compatibility
+rule (MSFT-ID-CWT-CLAIMS-001 §4.5), an unknown integer label, including an unassigned
+or tombstoned label, does not fail validation. It projects as `cwt_claim_<label>`
+(for example `cwt_claim_-68011`): text, integers and booleans keep their value, text
+arrays become one claim per entry, byte strings become base64url, and other values
+become their encoded CBOR as base64url. `ext_map` names cannot use the `cwt_claim_` prefix.
+Labels outside the signed 64-bit range are rejected.
 `CwtClaimTypeMapping` keeps the IANA and proposed Microsoft lookups separate from
 the token reader, with named Microsoft labels and shared extension-name protection.
 

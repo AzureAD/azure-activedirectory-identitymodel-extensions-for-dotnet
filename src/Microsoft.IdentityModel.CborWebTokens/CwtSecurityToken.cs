@@ -255,7 +255,7 @@ namespace Microsoft.IdentityModel.CborWebTokens
             var names = new HashSet<string>(StringComparer.Ordinal);
             for (var i = 0; i < count; i++)
             {
-                var name = ReadClaimName(reader);
+                var name = ReadClaimName(reader, out var isUnknownLabel);
                 var normalizedName = name switch { "cti" => "jti", "scope" => "scp", _ => name };
                 if (!names.Add(normalizedName))
                     throw new FormatException("Duplicate normalized claim name.");
@@ -272,7 +272,7 @@ namespace Microsoft.IdentityModel.CborWebTokens
                     throw new FormatException("Duplicate normalized claim name.");
                 }
 
-                object value = name switch
+                object value = isUnknownLabel ? ReadUnknownLabelClaim(reader) : name switch
                 {
                     "iss" or "sub" or "idtyp" or "scp" or "scope" or "ver" or "name"
                         or "preferred_username" or "email" or "acr" or "rh" => reader.ReadTextString(),
@@ -302,11 +302,46 @@ namespace Microsoft.IdentityModel.CborWebTokens
             return claims;
         }
 
-        private static string ReadClaimName(CborReader reader)
+        private static string ReadClaimName(CborReader reader, out bool isUnknownLabel)
         {
+            isUnknownLabel = false;
             if (reader.PeekState() == CborReaderState.TextString)
                 return reader.ReadTextString();
-            return CwtClaimTypeMapping.GetClaimName(reader.ReadInt32());
+            var name = CwtClaimTypeMapping.GetClaimName(reader.ReadInt64(), out var isKnown);
+            isUnknownLabel = !isKnown;
+            return name;
+        }
+
+        // Unknown labels keep scalar values and text arrays; bytes and other shapes become base64url.
+        private static object ReadUnknownLabelClaim(CborReader reader)
+        {
+            switch (reader.PeekState())
+            {
+                case CborReaderState.TextString:
+                    return reader.ReadTextString();
+                case CborReaderState.UnsignedInteger:
+                case CborReaderState.NegativeInteger:
+                    return ReadInteger(reader);
+                case CborReaderState.Boolean:
+                    return reader.ReadBoolean();
+                case CborReaderState.ByteString:
+                    return Base64UrlEncoder.Encode(reader.ReadByteString());
+            }
+
+            var encoded = reader.ReadEncodedValue().ToArray();
+            var arrayReader = new CborReader(encoded, CborConformanceMode.Strict);
+            if (arrayReader.PeekState() == CborReaderState.StartArray
+                && arrayReader.ReadStartArray() is int count and <= 64)
+            {
+                var values = new string[count];
+                var i = 0;
+                for (; i < count && arrayReader.PeekState() == CborReaderState.TextString; i++)
+                    values[i] = arrayReader.ReadTextString();
+                if (i == count)
+                    return values;
+            }
+
+            return Base64UrlEncoder.Encode(encoded);
         }
 
         private static void ReadExtensionMap(CborReader reader, Dictionary<string, object> claims)
