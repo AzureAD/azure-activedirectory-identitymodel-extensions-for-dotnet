@@ -82,7 +82,9 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                         }
                         catch (ArgumentException ex)
                         {
+#pragma warning disable CA1065 // Preserve the public getter and report canonicalization failures as token read errors.
                             throw Saml2Serializer.LogReadException(LogMessages.IDX13004, ex);
+#pragma warning restore CA1065
                         }
                     }
                     else
