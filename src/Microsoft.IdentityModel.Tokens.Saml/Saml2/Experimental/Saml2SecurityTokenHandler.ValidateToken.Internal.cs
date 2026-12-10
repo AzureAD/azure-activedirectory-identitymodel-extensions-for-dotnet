@@ -69,6 +69,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                         ValidationError.GetCurrentStackFrame());
             }
 
+            samlToken.SecondarySigningKey = null;
             if (samlToken.Assertion is null)
             {
                 return new ValidationError(
@@ -127,14 +128,17 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             if (!issuerResult.Succeeded)
                 return issuerResult.Error!.AddCurrentStackFrame();
 
-            ValidationResult<DateTime?, ValidationError>? tokenReplayResult = Validators.ValidateTokenReplayInternal(
-                        samlToken.Assertion!.Conditions?.NotOnOrAfter,
-                        samlToken.Assertion!.CanonicalString!,
-                        validationParameters,
-                        callContext);
+            if (validationParameters.SecondarySignatureValidationParameters is null)
+            {
+                ValidationResult<DateTime?, ValidationError> tokenReplayResult = Validators.ValidateTokenReplayInternal(
+                    samlToken.Assertion!.Conditions?.NotOnOrAfter,
+                    samlToken.Assertion!.CanonicalString!,
+                    validationParameters,
+                    callContext);
 
-            if (!tokenReplayResult.Value.Succeeded)
-                return tokenReplayResult.Value.Error!.AddCurrentStackFrame();
+                if (!tokenReplayResult.Succeeded)
+                    return tokenReplayResult.Error!.AddCurrentStackFrame();
+            }
 
             ValidationResult<string, ValidationError> algorithmResult =
                 Validators.ValidateAlgorithmInternal(
@@ -174,6 +178,26 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             if (!signatureResult.Succeeded)
                 return signatureResult.Error!.AddCurrentStackFrame();
 
+            SecurityKey? secondarySigningKey;
+            try
+            {
+                var secondaryResult = Saml2SecondarySignature.Validate(samlToken.Assertion, validationParameters.SecondarySignatureValidationParameters,
+                    validationParameters.CryptoProviderFactory, MaximumTokenSizeInBytes, samlToken.Assertion.Id.Value,
+                    samlToken, validationParameters.TimeProvider, validationParameters.ClockSkew, TelemetryClient, configuration, callContext);
+                if (secondaryResult.Error is not null)
+                    return secondaryResult.Error.AddCurrentStackFrame();
+
+                secondarySigningKey = secondaryResult.Key;
+            }
+            catch (Exception exception) when (exception is SecurityTokenException)
+            {
+                return new SignatureValidationError(
+                    new MessageDetail(LogMessages.IDX13960),
+                    SignatureValidationFailure.ValidationFailed,
+                    ValidationError.GetCurrentStackFrame(),
+                    exception);
+            }
+
             ValidationResult<ValidatedSignatureKey, ValidationError> signingKeyResult =
                 Validators.ValidateSignatureKeyInternal(
                     samlToken.SigningKey,
@@ -184,13 +208,26 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             if (!signingKeyResult.Succeeded)
                 return signingKeyResult.Error!.AddCurrentStackFrame();
 
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+            {
+                ValidationResult<DateTime?, ValidationError> tokenReplayResult = Validators.ValidateTokenReplayInternal(
+                    samlToken.Assertion.Conditions?.NotOnOrAfter,
+                    samlToken.Assertion.CanonicalString,
+                    validationParameters,
+                    callContext);
+
+                if (!tokenReplayResult.Succeeded)
+                    return tokenReplayResult.Error!.AddCurrentStackFrame();
+            }
+
             return new ValidatedToken(samlToken, this, validationParameters)
             {
                 ValidatedAudience = audienceResult.Value.Result,
                 ValidatedAlgorithm = algorithmResult.Result,
                 ValidatedLifetime = lifetimeResult.Result,
                 ValidatedIssuer = issuerResult.Result,
-                ValidatedSignatureKey = signatureResult.Result
+                ValidatedSignatureKey = signatureResult.Result,
+                ValidatedSecondarySignatureKey = secondarySigningKey
             };
         }
 
