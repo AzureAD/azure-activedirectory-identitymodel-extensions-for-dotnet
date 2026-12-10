@@ -26,6 +26,8 @@ internal class NullTelemetryClient : ITelemetryClient
 
     void ITelemetryClient.IncrementSignatureValidationCounter(string errorType, string issuer, string algorithm, SecurityKey key) { }
 
+    void ITelemetryClient.IncrementSignatureValidationCounter(string errorType, string issuer, string algorithm, SecurityKey key, bool isSecondary) { }
+
     void ITelemetryClient.LogBackgroundConfigurationRefreshFailure(string metadataAddress, string configurationSource, Exception exception) { }
 
     void ITelemetryClient.LogBackgroundConfigurationRefreshFailure(string metadataAddress, Exception exception) { }
