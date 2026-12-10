@@ -85,11 +85,14 @@ namespace Microsoft.IdentityModel.Tokens
             // CodeQL [SM03926] intentional: Value is copied regardless of whether it is true or false.
             RequireExpirationTime = other.RequireExpirationTime;
             RequireSignedTokens = other.RequireSignedTokens;
+            SecondarySignatureValidationParameters = other.SecondarySignatureValidationParameters is null
+                ? null : new SecondarySignatureValidationParameters(other.SecondarySignatureValidationParameters);
             RoleClaimType = other.RoleClaimType;
             RoleClaimTypeRetriever = other.RoleClaimTypeRetriever;
             SaveSigninToken = other.SaveSigninToken;
             SignatureValidator = other.SignatureValidator;
             SignatureValidatorUsingConfiguration = other.SignatureValidatorUsingConfiguration;
+            TimeProvider = other.TimeProvider;
             TokenDecryptionKey = other.TokenDecryptionKey;
             TokenDecryptionKeyResolver = other.TokenDecryptionKeyResolver;
             TokenDecryptionKeys = other.TokenDecryptionKeys is not null ? new List<SecurityKey>(other.TokenDecryptionKeys) : null;
@@ -145,6 +148,13 @@ namespace Microsoft.IdentityModel.Tokens
         /// Gets or sets <see cref="TokenValidationParameters"/>.
         /// </summary>
         public TokenValidationParameters ActorValidationParameters { get; set; }
+
+        /// <summary>
+        /// Gets or sets secondary signature validation settings for the JWT and SAML2 proofs of concept.
+        /// Defaults to null, which ignores secondary signature metadata.
+        /// When set, present secondary metadata is rejected if trusted keys and algorithms are not configured.
+        /// </summary>
+        public SecondarySignatureValidationParameters SecondarySignatureValidationParameters { get; set; }
 
         /// <summary>
         /// Gets or sets a delegate used to validate the cryptographic algorithm used.
@@ -373,20 +383,22 @@ namespace Microsoft.IdentityModel.Tokens
         /// This means that no default 'issuer' validation will occur.
         /// Even if <see cref="ValidateIssuer"/> is false, this delegate will still be called.
         /// If both <see cref="IssuerValidatorUsingConfiguration"/> and <see cref="IssuerValidator"/> are set, IssuerValidatorUsingConfiguration takes
-        /// priority. 
+        /// priority. <see cref="IssuerValidatorAsync"/> takes precedence over both delegates.
         /// </remarks>
         public IssuerValidator IssuerValidator { get; set; }
 
         /// <summary>
-        /// Gets or sets a delegate that will be used to validate the issuer of the token.
+        /// Gets or sets a delegate that will be used to asynchronously validate the issuer of the token.
         /// </summary>
         /// <remarks>
         /// If set, this delegate will be called to validate the 'issuer' of the token, instead of default processing.
         /// This means that no default 'issuer' validation will occur.
         /// Even if <see cref="ValidateIssuer"/> is false, this delegate will still be called.
         /// IssuerValidatorAsync takes precedence over <see cref="IssuerValidatorUsingConfiguration"/> and <see cref="IssuerValidator"/>.
+        /// The asynchronous validation path in <c>Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler</c>
+        /// awaits this delegate. Synchronous token-validation paths block until the asynchronous operation completes.
         /// </remarks>
-        internal IssuerValidatorAsync IssuerValidatorAsync { get; set; }
+        public IssuerValidatorAsync IssuerValidatorAsync { get; set; }
 
         /// <summary>
         /// Gets or sets a delegate that will be used to validate the issuer of the token.
@@ -397,7 +409,7 @@ namespace Microsoft.IdentityModel.Tokens
         /// Even if <see cref="ValidateIssuer"/> is false, this delegate will still be called.
         /// This delegate should be used if properties from the configuration retrieved from the authority are necessary to validate the issuer.
         /// If both <see cref="IssuerValidatorUsingConfiguration"/> and <see cref="IssuerValidator"/> are set, IssuerValidatorUsingConfiguration takes
-        /// priority.
+        /// priority. <see cref="IssuerValidatorAsync"/> takes precedence over both delegates.
         /// </remarks>
         public IssuerValidatorUsingConfiguration IssuerValidatorUsingConfiguration { get; set; }
 

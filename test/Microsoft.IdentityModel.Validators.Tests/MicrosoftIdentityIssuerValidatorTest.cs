@@ -20,6 +20,11 @@ using Xunit;
 
 namespace Microsoft.IdentityModel.Validators.Tests
 {
+    // The test constructor clears the process-wide validator cache.
+    [CollectionDefinition(nameof(MicrosoftIdentityIssuerValidatorTest), DisableParallelization = true)]
+    public class MicrosoftIdentityIssuerValidatorTestCollection { }
+
+    [Collection(nameof(MicrosoftIdentityIssuerValidatorTest))]
     public class MicrosoftIdentityIssuerValidatorTest
     {
         private readonly HttpClient _httpClient;
