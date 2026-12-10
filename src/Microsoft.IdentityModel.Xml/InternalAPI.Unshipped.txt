@@ -1,0 +1,1 @@
+Microsoft.IdentityModel.Xml.XmlTokenStream.HasElementInNamespace(string namespaceUri) -> bool
