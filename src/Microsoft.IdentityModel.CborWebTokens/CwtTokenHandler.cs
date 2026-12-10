@@ -63,7 +63,9 @@ public sealed class CwtTokenHandler : TokenHandler
         {
             return ValidateTokenAsync(ReadCwtToken(token), validationParameters);
         }
-        catch (Exception ex) when (ex is SecurityTokenException or SecurityTokenMalformedException)
+#pragma warning disable CA1031 // Match JsonWebTokenHandler: read failures become invalid results.
+        catch (Exception ex)
+#pragma warning restore CA1031
         {
             return FailureAsync(ex);
         }
@@ -110,12 +112,16 @@ public sealed class CwtTokenHandler : TokenHandler
                 Issuer = issuer,
             });
         }
-        catch (Exception ex) when (ex is SecurityTokenException or SecurityTokenMalformedException
-            or CryptographicException or NotSupportedException or ArgumentException)
+#pragma warning disable CA1031 // Match JsonWebTokenHandler: callback failures become invalid results.
+        catch (Exception ex)
+#pragma warning restore CA1031
         {
             return FailureAsync(ex);
         }
     }
+
+    private const string SupportedProfiles =
+        "ES256 with ECDsaSecurityKey (P-256), PS256 with RsaSecurityKey (2048 or 3072 bits), ML-DSA-65 with MlDsaSecurityKey";
 
     private static Task<TokenValidationResult> FailureAsync(Exception exception) =>
         Task.FromResult(new TokenValidationResult { IsValid = false, Exception = LogHelper.LogExceptionMessage(exception) });
@@ -131,7 +137,9 @@ public sealed class CwtTokenHandler : TokenHandler
             _ => false,
         };
         if (!compatible)
-            throw new SecurityTokenInvalidSignatureException("Configured key does not match the CWT signing profile.");
+            throw new SecurityTokenInvalidSignatureException(
+                $"CWT algorithm '{token.Algorithm}' cannot be verified with the configured {key.GetType().Name} ({key.KeySize} bits). " +
+                $"Supported profiles: {SupportedProfiles}.");
 
         // Preserve the original protected headers and payload, not a reconstruction of claims.
         var writer = new CborWriter();

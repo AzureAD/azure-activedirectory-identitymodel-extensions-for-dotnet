@@ -352,6 +352,11 @@ namespace Microsoft.IdentityModel.CborWebTokens
         {
             if (reader.PeekState() == CborReaderState.TextString)
                 return reader.ReadTextString();
+            return ReadInteger(reader);
+        }
+
+        private static object ReadInteger(CborReader reader)
+        {
             if (reader.PeekState() == CborReaderState.UnsignedInteger)
             {
                 var value = reader.ReadUInt64();
@@ -409,10 +414,10 @@ namespace Microsoft.IdentityModel.CborWebTokens
         private static object ReadExtensionClaim(CborReader reader) => reader.PeekState() switch
         {
             CborReaderState.TextString => reader.ReadTextString(),
-            CborReaderState.UnsignedInteger or CborReaderState.NegativeInteger => reader.ReadInt64(),
+            CborReaderState.UnsignedInteger or CborReaderState.NegativeInteger => ReadInteger(reader),
             CborReaderState.Boolean => reader.ReadBoolean(),
             CborReaderState.StartArray => ReadStrings(reader, 64),
-            _ => throw new FormatException("Extension claims support text, signed 64-bit integers, booleans and text arrays only."),
+            _ => throw new FormatException("Extension claims support text, 64-bit integers, booleans and text arrays only."),
         };
 
         private static string[] ReadStrings(CborReader reader, int maximumCount = 8, bool allowUuid = false)

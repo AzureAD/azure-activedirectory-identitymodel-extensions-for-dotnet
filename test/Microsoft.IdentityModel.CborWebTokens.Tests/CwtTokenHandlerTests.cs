@@ -537,6 +537,81 @@ public class CwtTokenHandlerTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExtensionClaims_MatchRegisteredIntegerRange(bool unsignedMaximum)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateToken(writeExtension: writer =>
+        {
+            writer.WriteTextString("counter");
+            if (unsignedMaximum) writer.WriteUInt64(ulong.MaxValue);
+            else writer.WriteCborNegativeIntegerRepresentation(ulong.MaxValue);
+        }, extensionCount: 1);
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        if (unsignedMaximum)
+        {
+            Assert.True(result.IsValid, result.Exception?.ToString());
+            var claim = result.ClaimsIdentity.FindFirst("counter")!;
+            Assert.Equal("18446744073709551615", claim.Value);
+            Assert.Equal(ClaimValueTypes.UInteger64, claim.ValueType);
+        }
+        else
+        {
+            Assert.False(result.IsValid);
+            Assert.IsType<SecurityTokenMalformedException>(result.Exception);
+            Assert.Null(result.ClaimsIdentity);
+        }
+    }
+
+    [Fact]
+    public async Task UnsupportedKeyType_ErrorNamesTheConfiguredAndSupportedKeyTypes()
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var ecKey = (ECDsaSecurityKey)issuer.Parameters.IssuerSigningKey;
+        var jwk = JsonWebKeyConverter.ConvertFromECDsaSecurityKey(ecKey);
+        jwk.KeyId = "AQIDBA";
+        issuer.Parameters.IssuerSigningKey = jwk;
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(issuer.CreateToken(), issuer.Parameters);
+
+        // Assert
+        Assert.False(result.IsValid);
+        var exception = Assert.IsType<SecurityTokenInvalidSignatureException>(result.Exception);
+        Assert.Contains("JsonWebKey", exception.Message);
+        Assert.Contains("ES256 with ECDsaSecurityKey (P-256)", exception.Message);
+        Assert.Null(result.ClaimsIdentity);
+    }
+
+    [Theory]
+    [InlineData("name")]
+    [InlineData("role")]
+    public async Task ThrowingClaimTypeCallbacks_ReturnFailureRatherThanThrow(string callback)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        if (callback == "name")
+            issuer.Parameters.NameClaimTypeRetriever = (_, _) => throw new InvalidOperationException("callback");
+        else
+            issuer.Parameters.RoleClaimTypeRetriever = (_, _) => throw new InvalidOperationException("callback");
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(issuer.CreateToken(), issuer.Parameters);
+
+        // Assert
+        Assert.False(result.IsValid);
+        Assert.IsType<InvalidOperationException>(result.Exception);
+        Assert.Null(result.ClaimsIdentity);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
