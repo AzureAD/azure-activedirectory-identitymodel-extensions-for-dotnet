@@ -33,3 +33,4 @@ override Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.ValidTo.get -> S
 override Microsoft.IdentityModel.CborWebTokens.CwtTokenHandler.ReadToken(string! token) -> Microsoft.IdentityModel.Tokens.SecurityToken!
 override Microsoft.IdentityModel.CborWebTokens.CwtTokenHandler.ValidateTokenAsync(Microsoft.IdentityModel.Tokens.SecurityToken! token, Microsoft.IdentityModel.Tokens.TokenValidationParameters! validationParameters) -> System.Threading.Tasks.Task<Microsoft.IdentityModel.Tokens.TokenValidationResult!>!
 override Microsoft.IdentityModel.CborWebTokens.CwtTokenHandler.ValidateTokenAsync(string! token, Microsoft.IdentityModel.Tokens.TokenValidationParameters! validationParameters) -> System.Threading.Tasks.Task<Microsoft.IdentityModel.Tokens.TokenValidationResult!>!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.TryGetSecondarySignature(out System.ReadOnlyMemory<byte> signingInput, out System.ReadOnlyMemory<byte> signature) -> bool

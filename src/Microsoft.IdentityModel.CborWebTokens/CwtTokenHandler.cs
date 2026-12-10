@@ -6,7 +6,9 @@ using System.Formats.Cbor;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Microsoft.IdentityModel.Logging;
+using Microsoft.IdentityModel.Telemetry;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.IdentityModel.Tokens.Experimental;
 
 namespace Microsoft.IdentityModel.CborWebTokens;
 
@@ -95,24 +97,36 @@ public sealed class CwtTokenHandler : TokenHandler
             var key = ResolveKey(cwt, parameters);
             Validators.ValidateAlgorithm(cwt.Algorithm, key, cwt, parameters);
             var signatureInput = VerifySignature(cwt, key, parameters);
+            // Expose the verified key to later callbacks, as JsonWebTokenHandler does.
+            cwt.SigningKey = key;
 
             Validators.ValidateIssuerSecurityKey(key, cwt, parameters);
             var issuer = Validators.ValidateIssuer(cwt.Issuer, cwt, parameters);
             Validators.ValidateAudience(cwt.Audiences, cwt, parameters);
             Validators.ValidateLifetime(cwt.NotBefore, cwt.Expires, cwt, parameters);
+            SecurityKey? secondaryKey = null;
+            if (parameters.SecondarySignatureValidationParameters is { } secondaryParameters)
+            {
+                // As in JsonWebTokenHandler: verify the secondary proof before a replay entry is recorded.
+                var secondary = ValidateSecondarySignature(cwt, secondaryParameters, parameters, validationParameters.TimeProvider);
+                if (secondary.Error is not null)
+                    throw secondary.Error.GetException();
+                secondaryKey = secondary.Key;
+            }
+
             // Key replay on the signed content, not the envelope: tag 61 is optional and ECDSA signatures are malleable.
             Validators.ValidateTokenReplay(cwt.Expires, Base64UrlEncoder.Encode(SHA256.HashData(signatureInput)), parameters);
             // Use the caller's instance: Clone() returns the base type and would drop a CreateClaimsIdentity override.
             var identity = validationParameters.CreateClaimsIdentity(cwt, issuer)
                 ?? throw new SecurityTokenValidationException("CreateClaimsIdentity returned null.");
             identity.AddClaims(cwt.GetClaims(issuer));
-            cwt.SigningKey = key;
             return Task.FromResult(new TokenValidationResult
             {
                 IsValid = true,
                 SecurityToken = cwt,
                 ClaimsIdentity = identity,
                 Issuer = issuer,
+                SecondarySigningKey = secondaryKey,
             });
         }
 #pragma warning disable CA1031 // Match JsonWebTokenHandler: callback failures become invalid results.
@@ -145,14 +159,7 @@ public sealed class CwtTokenHandler : TokenHandler
                 $"Supported profiles: {SupportedProfiles}.");
 
         // Preserve the original protected headers and payload, not a reconstruction of claims.
-        var writer = new CborWriter();
-        writer.WriteStartArray(4);
-        writer.WriteTextString("Signature1");
-        writer.WriteByteString(token.Message.RawProtectedHeaders.Span);
-        writer.WriteByteString(Array.Empty<byte>());
-        writer.WriteByteString(token.Message.Content!.Value.Span);
-        writer.WriteEndArray();
-        var signatureInput = writer.Encode();
+        var signatureInput = CwtSecurityToken.CreateSignatureInput(token.Message.RawProtectedHeaders.Span, token.Message.Content!.Value.Span);
         var factory = parameters.CryptoProviderFactory ?? key.CryptoProviderFactory;
         var provider = factory.CreateForVerifying(key, token.Algorithm, cacheProvider: false);
         try
@@ -166,6 +173,61 @@ public sealed class CwtTokenHandler : TokenHandler
             factory.ReleaseSignatureProvider(provider);
         }
     }
+
+    internal ITelemetryClient TelemetryClient = new TelemetryClient();
+
+    private static readonly Func<string, Exception?, ValidationError> s_secondaryError = SecondarySignatureError;
+
+    // Mirrors JsonWebTokenHandler and shares its key checks. CWT accepts keys only from SignatureValidator:
+    // no issuer publishes CWT secondary keys in metadata.
+    private SecondarySignatureResult ValidateSecondarySignature(
+        CwtSecurityToken token,
+        SecondarySignatureValidationParameters secondaryParameters,
+        TokenValidationParameters parameters,
+        TimeProvider timeProvider)
+    {
+        token.SecondarySigningKey = null;
+        var proof = token.GetSecondarySignatureProof();
+        if (!proof.IsPresent)
+            return secondaryParameters.RequireSignature
+                ? SecondarySignatureResult.Failure(SecondarySignatureError("Required claims are missing.", null))
+                : default;
+
+        SecondarySignatureResult result;
+        if (proof.Error is not null)
+        {
+            result = SecondarySignatureResult.Failure(SecondarySignatureError(proof.Error, null));
+        }
+        else if (proof.Algorithm == SecurityAlgorithms.None
+            || (secondaryParameters.ValidAlgorithms.Count > 0 && !secondaryParameters.ValidAlgorithms.Contains(proof.Algorithm)))
+        {
+            CryptoTelemetry.RecordSecondarySignatureValidation(TelemetryClient,
+                TelemetryConstants.SignatureValidationErrors.AlgorithmNotSupported, token.Issuer, proof.Algorithm, null);
+            result = SecondarySignatureResult.Failure(
+                SecondarySignatureError("Secondary claims are incomplete or the algorithm is not allowed.", null));
+        }
+        else if (secondaryParameters.SignatureValidator is null)
+        {
+            result = SecondarySignatureResult.Failure(
+                SecondarySignatureError("CWT secondary signatures require SecondarySignatureValidationParameters.SignatureValidator.", null));
+        }
+        else
+        {
+            var request = new SecondarySignatureRequest(
+                token, token.Issuer, proof.Algorithm, proof.KeyId, secondaryParameters, parameters.CryptoProviderFactory,
+                timeProvider, parameters.ClockSkew, configuration: null, callContext: null, TelemetryClient, s_secondaryError);
+            result = SecondarySignatureVerifier.ValidateOverrideKey(in request);
+        }
+
+        return result;
+    }
+
+    private static ValidationError SecondarySignatureError(string reason, Exception? exception) =>
+        new SignatureValidationError(
+            new MessageDetail("CWT secondary signature validation failed: {0}", reason),
+            SignatureValidationFailure.ValidationFailed,
+            ValidationError.GetCurrentStackFrame(),
+            exception);
 
     private static SecurityKey ResolveKey(CwtSecurityToken token, TokenValidationParameters parameters)
     {
@@ -204,5 +266,10 @@ public sealed class CwtTokenHandler : TokenHandler
             || !parameters.RequireAudience || !parameters.RequireExpirationTime || !parameters.RequireSignedTokens
             || !parameters.ValidateIssuerSigningKey)
             throw new SecurityTokenValidationException("The experimental CWT profile requires signature, issuer, audience, lifetime and signing-key validation.");
+
+        // The built-in replay path caches entries until exp, but lifetime validation accepts tokens until exp + ClockSkew.
+        if (parameters.TokenReplayValidator is null && parameters.ValidateTokenReplay && parameters.TokenReplayCache is not null
+            && parameters.ClockSkew != TimeSpan.Zero)
+            throw new SecurityTokenValidationException("The experimental CWT validator requires ClockSkew to be zero when it uses TokenReplayCache.");
     }
 }

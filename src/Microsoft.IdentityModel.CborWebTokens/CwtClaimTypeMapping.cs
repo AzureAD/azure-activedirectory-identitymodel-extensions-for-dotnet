@@ -75,6 +75,8 @@ internal static class CwtClaimTypeMapping
         var names = new HashSet<string>(IanaClaimNamesByLabel.Values, StringComparer.OrdinalIgnoreCase);
         names.UnionWith(MicrosoftClaimNamesByLabel.Values);
         names.UnionWith(new[] { "jti", "uti", "scope", "appid", "appidacr", "xms_mfa_time", "xms_kw", "haswids" });
+        // Secondary-signature metadata is valid only as top-level claims.
+        names.UnionWith(new[] { "xms_alg2", "xms_kid2", "xms_sig2" });
         return names;
     }
 

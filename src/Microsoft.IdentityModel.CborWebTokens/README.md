@@ -91,8 +91,29 @@ The replay cache (used when `ValidateTokenReplay` is true) and `TokenReplayValid
 signature input (protected headers and payload), not the transport string. The value
 is recorded only after the signature, issuer, audience and lifetime checks pass. Optional tag 61 and ECDSA signature
 re-encoding therefore cannot replay the same signed content.
+The built-in replay cache stores each entry until `exp`, but lifetime validation accepts the token until
+`exp + ClockSkew`. When `ValidateTokenReplay` is true and `TokenReplayCache` is set without a
+`TokenReplayValidator`, `ClockSkew` must therefore be zero.
+When `SecondarySignatureValidationParameters` is set, the handler validates a secondary signature,
+the same as `JsonWebTokenHandler`. This experimental profile is not defined by an RFC or by an issuer:
+
+- The payload carries top-level `xms_alg2` (JOSE algorithm name), `xms_kid2` (text), and
+  `xms_sig2` (CBOR byte string). `xms_sig2` must be the last map entry. These names are not
+  allowed in `ext_map`.
+- The secondary key signs the COSE `Sig_structure` of the primary protected headers and the payload
+  without `xms_sig2`: the map header holds one entry less, and all other entries keep their original bytes.
+- Only `SecondarySignatureValidationParameters.SignatureValidator` supplies the key. It gets the
+  bytes from `CwtSecurityToken.TryGetSecondarySignature`, verifies them, and returns a key whose
+  `KeyId` equals `xms_kid2`. Configuration keys are not used.
+- With no secondary claims, validation fails only when `RequireSignature` is true. When the token
+  carries secondary claims and no `SignatureValidator` is set, validation fails.
+- The secondary check runs after lifetime validation and before replay detection. A valid result sets
+  `TokenValidationResult.SecondarySigningKey`. Without a policy, the claims are ordinary data.
+
 The identity comes from `TokenValidationParameters.CreateClaimsIdentity`, so
-`ClaimsIdentity.SecurityToken` is the validated `CwtSecurityToken`.
+`ClaimsIdentity.SecurityToken` is the validated `CwtSecurityToken`. `SigningKey` is set directly
+after signature verification, so later callbacks (for example `LifetimeValidator`, `NameClaimTypeRetriever`
+and `CreateClaimsIdentity`) can read it.
 Token identity-type policy (for example app-only) belongs to the consuming service.
 
 CBOR/COSE dependencies are separate from the JWT package and must stay patched.

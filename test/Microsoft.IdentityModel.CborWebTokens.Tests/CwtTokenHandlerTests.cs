@@ -756,6 +756,7 @@ public class CwtTokenHandlerTests
     [InlineData("audience-trailing-slash", typeof(SecurityTokenInvalidAudienceException))]
     [InlineData("audience-case", typeof(SecurityTokenInvalidAudienceException))]
     [InlineData("audience-ignore-case", typeof(SecurityTokenValidationException))]
+    [InlineData("replay-cache-with-skew", typeof(SecurityTokenValidationException))]
     public async Task InvalidTrustOrPolicy_ReturnsFailureWithoutIdentity(string mutation, Type exceptionType)
     {
         // Arrange
@@ -778,6 +779,11 @@ public class CwtTokenHandlerTests
             case "audience-trailing-slash": issuer.Parameters.ValidAudience = "api://resource/"; break;
             case "audience-case": issuer.Parameters.ValidAudience = "API://resource"; break;
             case "audience-ignore-case": issuer.Parameters.IgnoreCaseWhenValidatingAudience = true; break;
+            case "replay-cache-with-skew":
+                issuer.Parameters.ValidateTokenReplay = true;
+                issuer.Parameters.TokenReplayCache = new RecordingReplayCache();
+                issuer.Parameters.ClockSkew = TimeSpan.FromMinutes(5);
+                break;
         }
 
         // Act
@@ -787,6 +793,145 @@ public class CwtTokenHandlerTests
         Assert.False(result.IsValid);
         Assert.IsType(exceptionType, result.Exception);
         Assert.Null(result.ClaimsIdentity);
+    }
+
+    [Theory]
+    [InlineData("optional-secondary-signature")]
+    [InlineData("skew-with-replay-validator")]
+    [InlineData("skew-with-replay-disabled")]
+    public async Task SharedPolicyWithoutUnsupportedRequirements_IsAccepted(string policy)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        switch (policy)
+        {
+            case "optional-secondary-signature":
+                issuer.Parameters.SecondarySignatureValidationParameters = new SecondarySignatureValidationParameters();
+                break;
+            case "skew-with-replay-validator":
+                issuer.Parameters.ValidateTokenReplay = true;
+                issuer.Parameters.TokenReplayCache = new RecordingReplayCache();
+                issuer.Parameters.TokenReplayValidator = (_, _, _) => true;
+                issuer.Parameters.ClockSkew = TimeSpan.FromMinutes(5);
+                break;
+            case "skew-with-replay-disabled":
+                issuer.Parameters.TokenReplayCache = new RecordingReplayCache();
+                issuer.Parameters.ClockSkew = TimeSpan.FromMinutes(5);
+                break;
+        }
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(issuer.CreateToken(), issuer.Parameters);
+
+        // Assert
+        Assert.True(result.IsValid, result.Exception?.ToString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SecondarySignature_ValidProofReturnsSecondaryKey(bool required)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        using var secondary = new SecondaryKey();
+        issuer.Parameters.SecondarySignatureValidationParameters = new SecondarySignatureValidationParameters
+        {
+            RequireSignature = required,
+            ValidAlgorithms = { SecurityAlgorithms.EcdsaSha256 },
+            SignatureValidator = secondary.Validate,
+        };
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(issuer.CreateSecondaryToken(secondary), issuer.Parameters);
+
+        // Assert
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.Same(secondary.SecurityKey, result.SecondarySigningKey);
+        Assert.Same(secondary.SecurityKey, result.SecurityToken.SecondarySigningKey);
+        Assert.Equal(1, secondary.Calls);
+        Assert.Equal("sec-1", result.ClaimsIdentity.FindFirst("xms_kid2")!.Value);
+    }
+
+    [Theory]
+    [InlineData("tampered-signature")]
+    [InlineData("tampered-claim")]
+    [InlineData("signature-not-last")]
+    [InlineData("missing-kid")]
+    [InlineData("text-signature")]
+    [InlineData("algorithm-not-allowed")]
+    [InlineData("algorithm-none")]
+    [InlineData("kid-mismatch")]
+    [InlineData("no-validator")]
+    [InlineData("required-but-absent")]
+    public async Task SecondarySignature_InvalidProofFailsBeforeReplayAndIdentity(string mutation)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        using var secondary = new SecondaryKey(mutation == "kid-mismatch" ? "other" : "sec-1");
+        var replayCache = new RecordingReplayCache();
+        issuer.Parameters.ValidateTokenReplay = true;
+        issuer.Parameters.TokenReplayCache = replayCache;
+        issuer.Parameters.SecondarySignatureValidationParameters = new SecondarySignatureValidationParameters
+        {
+            RequireSignature = mutation == "required-but-absent",
+            SignatureValidator = mutation == "no-validator" ? null : secondary.Validate,
+        };
+        // An empty allowlist still rejects none, as in JsonWebTokenHandler.
+        if (mutation != "algorithm-none")
+            issuer.Parameters.SecondarySignatureValidationParameters.ValidAlgorithms.Add(
+                mutation == "algorithm-not-allowed" ? SecurityAlgorithms.RsaSha256 : SecurityAlgorithms.EcdsaSha256);
+        var encoded = mutation == "required-but-absent" ? issuer.CreateToken() : issuer.CreateSecondaryToken(secondary, mutation);
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        Assert.False(result.IsValid);
+        // The shared verifier reports a key-id mismatch as key-not-found, as for JWT.
+        Assert.IsType(mutation == "kid-mismatch" ? typeof(SecurityTokenSignatureKeyNotFoundException)
+            : typeof(SecurityTokenInvalidSignatureException), result.Exception);
+        Assert.Null(result.ClaimsIdentity);
+        Assert.Null(result.SecondarySigningKey);
+        Assert.Empty(replayCache.Entries);
+    }
+
+    [Fact]
+    public async Task SecondarySignature_WithoutPolicyClaimsAreData()
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        using var secondary = new SecondaryKey();
+        var encoded = issuer.CreateSecondaryToken(secondary, "tampered-signature");
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.Null(result.SecondarySigningKey);
+        Assert.Equal(0, secondary.Calls);
+        Assert.NotNull(result.ClaimsIdentity.FindFirst("xms_sig2"));
+    }
+
+    [Fact]
+    public async Task SecondarySignature_ClaimsInsideExtensionMapAreRejected()
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateToken(writeExtension: writer =>
+        {
+            writer.WriteTextString("ext_map"); writer.WriteStartMap(1);
+            writer.WriteTextString("xms_kid2"); writer.WriteTextString("sec-1");
+            writer.WriteEndMap();
+        }, extensionCount: 1);
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        Assert.False(result.IsValid);
+        Assert.IsType<SecurityTokenMalformedException>(result.Exception);
     }
 
     [Theory]
@@ -957,6 +1102,7 @@ public class CwtTokenHandlerTests
         // Assert
         Assert.True(result.IsValid, result.Exception?.ToString());
         Assert.Equal(1, parameters.Calls);
+        Assert.Same(issuer.Parameters.IssuerSigningKey, parameters.ObservedSigningKey);
         var identity = Assert.IsType<CaseSensitiveClaimsIdentity>(result.ClaimsIdentity);
         Assert.Same(result.SecurityToken, identity.SecurityToken);
         Assert.Equal("alice", identity.Name);
@@ -973,12 +1119,47 @@ public class CwtTokenHandlerTests
     private sealed class IdentityRecordingParameters(TokenValidationParameters other) : TokenValidationParameters(other)
     {
         public int Calls { get; private set; }
+        public SecurityKey? ObservedSigningKey { get; private set; }
 
         public override ClaimsIdentity CreateClaimsIdentity(SecurityToken securityToken, string issuer)
         {
             Calls++;
+            ObservedSigningKey = securityToken.SigningKey;
             return base.CreateClaimsIdentity(securityToken, issuer);
         }
+    }
+
+    private sealed class SecondaryKey : IDisposable
+    {
+        private readonly ECDsa _privateKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        private readonly ECDsa _publicKey;
+
+        public SecondaryKey(string keyId = "sec-1")
+        {
+            _publicKey = ECDsa.Create(_privateKey.ExportParameters(false));
+            SecurityKey = new ECDsaSecurityKey(_publicKey) { KeyId = keyId };
+        }
+
+        public ECDsaSecurityKey SecurityKey { get; }
+        public int Calls { get; private set; }
+
+        public byte[] Sign(byte[] signingInput) =>
+            _privateKey.SignData(signingInput, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+
+        // Application-owned verification, as a SecondarySignatureValidator does in production.
+        public SecurityKey Validate(SecurityToken token, SecondarySignatureValidationParameters parameters,
+            BaseConfiguration? configuration, CallContext? callContext)
+        {
+            Calls++;
+            var cwt = Assert.IsType<CwtSecurityToken>(token);
+            if (!cwt.TryGetSecondarySignature(out var signingInput, out var signature)
+                || !_publicKey.VerifyData(signingInput.Span, signature.Span, HashAlgorithmName.SHA256,
+                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
+                throw new SecurityTokenInvalidSignatureException("Invalid secondary signature.");
+            return SecurityKey;
+        }
+
+        public void Dispose() => _publicKey.Dispose();
     }
 
     private sealed class MockIssuer : IDisposable
@@ -1087,6 +1268,76 @@ public class CwtTokenHandlerTests
             token.WriteByteString(signature);
             token.WriteEndArray();
             return Base64UrlEncoder.Encode(token.Encode());
+        }
+
+        // Signs xms_sig2 over the primary protected headers and the payload without its final xms_sig2 entry.
+        public string CreateSecondaryToken(SecondaryKey secondary, string? mutation = null)
+        {
+            var exp = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 3600;
+            var algorithm = mutation == "algorithm-none" ? SecurityAlgorithms.None : SecurityAlgorithms.EcdsaSha256;
+            var includeKid = mutation != "missing-kid";
+
+            byte[] WritePayload(byte[]? signature, string subject)
+            {
+                var writer = new CborWriter();
+                var count = 5 + (includeKid ? 1 : 0) + (signature is null ? 0 : 1);
+                writer.WriteStartMap(count);
+                writer.WriteInt32(1); writer.WriteTextString("https://issuer.example.test");
+                writer.WriteInt32(2); writer.WriteTextString(subject);
+                writer.WriteInt32(3); writer.WriteTextString("api://resource");
+                writer.WriteInt32(4); writer.WriteInt64(exp);
+                writer.WriteTextString("xms_alg2"); writer.WriteTextString(algorithm);
+                if (signature is not null && mutation == "signature-not-last")
+                    WriteSignature(writer, signature);
+                if (includeKid) { writer.WriteTextString("xms_kid2"); writer.WriteTextString("sec-1"); }
+                if (signature is not null && mutation != "signature-not-last")
+                    WriteSignature(writer, signature);
+                writer.WriteEndMap();
+                return writer.Encode();
+            }
+
+            void WriteSignature(CborWriter writer, byte[] signature)
+            {
+                writer.WriteTextString("xms_sig2");
+                if (mutation == "text-signature") writer.WriteTextString(Base64UrlEncoder.Encode(signature));
+                else writer.WriteByteString(signature);
+            }
+
+            var headers = new CborWriter();
+            headers.WriteStartMap(2);
+            headers.WriteInt32(1); headers.WriteInt32(-7);
+            headers.WriteInt32(4); headers.WriteByteString(new byte[] { 1, 2, 3, 4 });
+            headers.WriteEndMap();
+            var protectedBytes = headers.Encode();
+
+            var secondarySignature = secondary.Sign(SignatureInput(protectedBytes, WritePayload(null, "alice")));
+            if (mutation == "tampered-signature") secondarySignature[0] ^= 1;
+            // The primary issuer signs the changed claim, so only the secondary proof can detect it.
+            var payload = WritePayload(secondarySignature, mutation == "tampered-claim" ? "mallory" : "alice");
+            var primarySignature = _privateKey.SignData(SignatureInput(protectedBytes, payload), HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+
+            var token = new CborWriter();
+            token.WriteTag((CborTag)18);
+            token.WriteStartArray(4);
+            token.WriteByteString(protectedBytes);
+            token.WriteStartMap(0); token.WriteEndMap();
+            token.WriteByteString(payload);
+            token.WriteByteString(primarySignature);
+            token.WriteEndArray();
+            return Base64UrlEncoder.Encode(token.Encode());
+        }
+
+        private static byte[] SignatureInput(byte[] protectedBytes, byte[] payload)
+        {
+            var writer = new CborWriter();
+            writer.WriteStartArray(4);
+            writer.WriteTextString("Signature1");
+            writer.WriteByteString(protectedBytes);
+            writer.WriteByteString(Array.Empty<byte>());
+            writer.WriteByteString(payload);
+            writer.WriteEndArray();
+            return writer.Encode();
         }
 
         public void Dispose()

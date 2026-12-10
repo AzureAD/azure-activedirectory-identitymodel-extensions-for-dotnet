@@ -141,6 +141,162 @@ namespace Microsoft.IdentityModel.CborWebTokens
         /// <summary>Gets the protected byte-string kid encoded as base64url for configured key matching.</summary>
         public string KeyId => Base64UrlEncoder.Encode(Message.ProtectedHeaders.GetValueAsBytes(CoseHeaderLabel.KeyIdentifier));
 
+        private const string SecondaryAlgorithmName = "xms_alg2";
+        private const string SecondaryKeyIdName = "xms_kid2";
+        private const string SecondarySignatureName = "xms_sig2";
+        private SecondarySignatureProof? _secondaryProof;
+
+        /// <summary>Gets the secondary signature and the bytes it signs, without validating either.</summary>
+        /// <param name="signingInput">
+        /// The COSE <c>Sig_structure</c> over the original protected headers and the payload without its final <c>xms_sig2</c> entry.
+        /// </param>
+        /// <param name="signature">The <c>xms_sig2</c> signature bytes.</param>
+        /// <returns>Whether the token carries well-formed <c>xms_alg2</c>, <c>xms_kid2</c> and <c>xms_sig2</c> claims.</returns>
+        /// <remarks>
+        /// A <see cref="SecondarySignatureValidator"/> uses these values to verify the proof with an application-owned key.
+        /// </remarks>
+        public bool TryGetSecondarySignature(out ReadOnlyMemory<byte> signingInput, out ReadOnlyMemory<byte> signature)
+        {
+            var proof = GetSecondarySignatureProof();
+            signingInput = proof.SigningInput;
+            signature = proof.Signature;
+            return proof.IsPresent && proof.Error is null;
+        }
+
+        internal SecondarySignatureProof GetSecondarySignatureProof() =>
+            _secondaryProof ??= ReadSecondarySignatureProof(Message.RawProtectedHeaders, Message.Content!.Value);
+
+        internal static byte[] CreateSignatureInput(ReadOnlySpan<byte> protectedHeaders, ReadOnlySpan<byte> payload)
+        {
+            var writer = new CborWriter();
+            writer.WriteStartArray(4);
+            writer.WriteTextString("Signature1");
+            writer.WriteByteString(protectedHeaders);
+            writer.WriteByteString(Array.Empty<byte>());
+            writer.WriteByteString(payload);
+            writer.WriteEndArray();
+            return writer.Encode();
+        }
+
+        // The secondary key signs the payload map without its final xms_sig2 entry: the map header holds one entry less,
+        // in shortest form, and every other entry keeps its original bytes.
+        private static SecondarySignatureProof ReadSecondarySignatureProof(ReadOnlyMemory<byte> protectedHeaders, ReadOnlyMemory<byte> payload)
+        {
+            try
+            {
+                var reader = new CborReader(payload, CborConformanceMode.Strict);
+                var count = reader.ReadStartMap()!.Value;
+                var headerLength = payload.Length - reader.BytesRemaining;
+                string? algorithm = null;
+                string? keyId = null;
+                byte[]? signature = null;
+                var present = false;
+                var signatureStart = -1;
+                for (var i = 0; i < count; i++)
+                {
+                    var entryStart = payload.Length - reader.BytesRemaining;
+                    string? name = null;
+                    if (reader.PeekState() == CborReaderState.TextString)
+                        name = reader.ReadTextString();
+                    else
+                        reader.SkipValue();
+
+                    if (signatureStart >= 0)
+                        return SecondarySignatureProof.Invalid("The secondary signature must be the final payload claim.");
+
+                    switch (name)
+                    {
+                        case SecondaryAlgorithmName:
+                            present = true;
+                            algorithm = ReadSecondaryText(reader);
+                            break;
+                        case SecondaryKeyIdName:
+                            present = true;
+                            keyId = ReadSecondaryText(reader);
+                            break;
+                        case SecondarySignatureName:
+                            present = true;
+                            signatureStart = entryStart;
+                            if (reader.PeekState() == CborReaderState.ByteString)
+                                signature = reader.ReadByteString();
+                            else
+                                reader.SkipValue();
+                            break;
+                        default:
+                            reader.SkipValue();
+                            break;
+                    }
+                }
+
+                if (!present)
+                    return SecondarySignatureProof.Absent;
+                if (algorithm is null || keyId is null || signature is not { Length: > 0 })
+                    return SecondarySignatureProof.Invalid(
+                        "Secondary claims must be non-empty xms_alg2 and xms_kid2 text and a non-empty xms_sig2 byte string.");
+
+                var header = EncodeMapHeader(count);
+                if (!payload.Span[..headerLength].SequenceEqual(header))
+                    return SecondarySignatureProof.Invalid("The payload map header must use the shortest encoding.");
+
+                var unsignedHeader = EncodeMapHeader(count - 1);
+                var entries = payload.Span[headerLength..signatureStart];
+                var unsignedPayload = new byte[unsignedHeader.Length + entries.Length];
+                unsignedHeader.CopyTo(unsignedPayload, 0);
+                entries.CopyTo(unsignedPayload.AsSpan(unsignedHeader.Length));
+                return new SecondarySignatureProof(algorithm, keyId, signature,
+                    CreateSignatureInput(protectedHeaders.Span, unsignedPayload));
+            }
+            catch (Exception ex) when (ex is CborContentException or InvalidOperationException or FormatException)
+            {
+                return SecondarySignatureProof.Invalid("Invalid secondary signature CBOR.");
+            }
+        }
+
+        private static string? ReadSecondaryText(CborReader reader)
+        {
+            if (reader.PeekState() != CborReaderState.TextString)
+            {
+                reader.SkipValue();
+                return null;
+            }
+
+            var value = reader.ReadTextString();
+            return value.Length == 0 ? null : value;
+        }
+
+        // Claims maps hold at most 64 entries, so the header is one or two bytes.
+        private static byte[] EncodeMapHeader(int count) =>
+            count < 24 ? new[] { (byte)(0xA0 | count) } : new[] { (byte)0xB8, (byte)count };
+
+        internal sealed class SecondarySignatureProof
+        {
+            internal static readonly SecondarySignatureProof Absent = new(false, null);
+
+            private SecondarySignatureProof(bool isPresent, string? error)
+            {
+                IsPresent = isPresent;
+                Error = error;
+            }
+
+            internal SecondarySignatureProof(string algorithm, string keyId, byte[] signature, byte[] signingInput)
+                : this(true, null)
+            {
+                Algorithm = algorithm;
+                KeyId = keyId;
+                Signature = signature;
+                SigningInput = signingInput;
+            }
+
+            internal static SecondarySignatureProof Invalid(string error) => new(true, error);
+
+            internal bool IsPresent { get; }
+            internal string? Error { get; }
+            internal string Algorithm { get; } = string.Empty;
+            internal string KeyId { get; } = string.Empty;
+            internal ReadOnlyMemory<byte> Signature { get; }
+            internal ReadOnlyMemory<byte> SigningInput { get; }
+        }
+
         internal static CwtSecurityToken Read(string encodedToken)
         {
             if (encodedToken.Length > MaximumEncodedLength)
@@ -290,6 +446,8 @@ namespace Microsoft.IdentityModel.CborWebTokens
                     "hasgroups" => reader.ReadBoolean(),
                     "aio" => ReadAio(reader),
                     "jti" => throw new FormatException("Use cti for the token identifier."),
+                    SecondarySignatureName when reader.PeekState() == CborReaderState.ByteString
+                        => Base64UrlEncoder.Encode(reader.ReadByteString()),
                     _ => ReadExtensionClaim(reader),
                 };
                 claims.Add(normalizedName, value);
