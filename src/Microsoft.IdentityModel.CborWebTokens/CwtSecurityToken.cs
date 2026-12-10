@@ -306,7 +306,13 @@ namespace Microsoft.IdentityModel.CborWebTokens
         {
             isUnknownLabel = false;
             if (reader.PeekState() == CborReaderState.TextString)
-                return reader.ReadTextString();
+            {
+                var text = reader.ReadTextString();
+                // The prefix is reserved for unknown integer labels, so a text name cannot imitate one.
+                if (text.StartsWith(CwtClaimTypeMapping.UnknownClaimPrefix, StringComparison.OrdinalIgnoreCase))
+                    throw new FormatException("Text claim names must not use the reserved unknown-label prefix.");
+                return text;
+            }
             var name = CwtClaimTypeMapping.GetClaimName(reader.ReadInt64(), out var isKnown);
             isUnknownLabel = !isKnown;
             return name;

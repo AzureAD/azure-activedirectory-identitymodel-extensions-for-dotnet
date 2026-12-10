@@ -24,7 +24,8 @@ rule (MSFT-ID-CWT-CLAIMS-001 §4.5), an unknown integer label, including an unas
 or tombstoned label, does not fail validation. It projects as `cwt_claim_<label>`
 (for example `cwt_claim_-68011`): text, integers and booleans keep their value, text
 arrays become one claim per entry, byte strings become base64url, and other values
-become their encoded CBOR as base64url. `ext_map` names cannot use the `cwt_claim_` prefix.
+become their encoded CBOR as base64url. The `cwt_claim_` prefix is reserved for this
+projection: top-level text names and `ext_map` names that use it (any case) are rejected.
 Labels outside the signed 64-bit range are rejected.
 `CwtClaimTypeMapping` keeps the IANA and proposed Microsoft lookups separate from
 the token reader, with named Microsoft labels and shared extension-name protection.
@@ -82,7 +83,16 @@ Use `CwtTokenHandler.ReadCwtToken` only to inspect unvalidated data. Authenticat
 with `ValidateTokenAsync` and check `IsValid` before using its identity. Configure
 issuer, audience, allowed algorithms, lifetime, signing-key validation and public
 keys. The caller owns key lifetimes. Metadata discovery/refresh, JWT-specific
-hooks, encrypted/MACed CWTs and token creation are unsupported and fail explicitly.
+hooks (including `TransformBeforeSignatureValidation`), encrypted/MACed CWTs and
+token creation are unsupported and fail explicitly.
+Audiences use exact, case-sensitive matching (RFC 8392 / RFC 7519 StringOrURI):
+the trailing-slash tolerance is turned off and `IgnoreCaseWhenValidatingAudience` is rejected.
+The replay cache (used when `ValidateTokenReplay` is true) and `TokenReplayValidator` receive the base64url SHA-256 of the COSE
+signature input (protected headers and payload), not the transport string. The value
+is recorded only after the signature, issuer, audience and lifetime checks pass. Optional tag 61 and ECDSA signature
+re-encoding therefore cannot replay the same signed content.
+The identity comes from `TokenValidationParameters.CreateClaimsIdentity`, so
+`ClaimsIdentity.SecurityToken` is the validated `CwtSecurityToken`.
 Token identity-type policy (for example app-only) belongs to the consuming service.
 
 CBOR/COSE dependencies are separate from the JWT package and must stay patched.

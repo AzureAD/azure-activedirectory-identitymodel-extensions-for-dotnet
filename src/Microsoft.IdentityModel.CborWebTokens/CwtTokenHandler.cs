@@ -88,21 +88,24 @@ public sealed class CwtTokenHandler : TokenHandler
 
             var parameters = validationParameters.Clone();
             RequireSupportedParameters(parameters);
+            // RFC 8392 uses RFC 7519 StringOrURI comparison: case-sensitive and without transformation.
+            parameters.IgnoreTrailingSlashWhenValidatingAudience = false;
             if (cwt.TryGetPayloadValue<object>("cnf", out _))
                 throw new SecurityTokenValidationException("Confirmation claims require proof-of-possession validation, which this handler does not support.");
             var key = ResolveKey(cwt, parameters);
             Validators.ValidateAlgorithm(cwt.Algorithm, key, cwt, parameters);
-            VerifySignature(cwt, key, parameters);
+            var signatureInput = VerifySignature(cwt, key, parameters);
 
             Validators.ValidateIssuerSecurityKey(key, cwt, parameters);
             var issuer = Validators.ValidateIssuer(cwt.Issuer, cwt, parameters);
             Validators.ValidateAudience(cwt.Audiences, cwt, parameters);
             Validators.ValidateLifetime(cwt.NotBefore, cwt.Expires, cwt, parameters);
-            Validators.ValidateTokenReplay(cwt.Expires, cwt.EncodedToken, parameters);
-            var nameClaimType = parameters.NameClaimTypeRetriever?.Invoke(cwt, issuer) ?? parameters.NameClaimType;
-            var roleClaimType = parameters.RoleClaimTypeRetriever?.Invoke(cwt, issuer) ?? parameters.RoleClaimType;
-            var identity = new CaseSensitiveClaimsIdentity(cwt.GetClaims(issuer),
-                parameters.AuthenticationType ?? "Bearer", nameClaimType, roleClaimType);
+            // Key replay on the signed content, not the envelope: tag 61 is optional and ECDSA signatures are malleable.
+            Validators.ValidateTokenReplay(cwt.Expires, Base64UrlEncoder.Encode(SHA256.HashData(signatureInput)), parameters);
+            // Use the caller's instance: Clone() returns the base type and would drop a CreateClaimsIdentity override.
+            var identity = validationParameters.CreateClaimsIdentity(cwt, issuer)
+                ?? throw new SecurityTokenValidationException("CreateClaimsIdentity returned null.");
+            identity.AddClaims(cwt.GetClaims(issuer));
             cwt.SigningKey = key;
             return Task.FromResult(new TokenValidationResult
             {
@@ -126,7 +129,7 @@ public sealed class CwtTokenHandler : TokenHandler
     private static Task<TokenValidationResult> FailureAsync(Exception exception) =>
         Task.FromResult(new TokenValidationResult { IsValid = false, Exception = LogHelper.LogExceptionMessage(exception) });
 
-    private static void VerifySignature(CwtSecurityToken token, SecurityKey key, TokenValidationParameters parameters)
+    private static byte[] VerifySignature(CwtSecurityToken token, SecurityKey key, TokenValidationParameters parameters)
     {
         var compatible = token.Algorithm switch
         {
@@ -149,12 +152,14 @@ public sealed class CwtTokenHandler : TokenHandler
         writer.WriteByteString(Array.Empty<byte>());
         writer.WriteByteString(token.Message.Content!.Value.Span);
         writer.WriteEndArray();
+        var signatureInput = writer.Encode();
         var factory = parameters.CryptoProviderFactory ?? key.CryptoProviderFactory;
         var provider = factory.CreateForVerifying(key, token.Algorithm, cacheProvider: false);
         try
         {
-            if (!provider.Verify(writer.Encode(), token.Message.Signature.ToArray()))
+            if (!provider.Verify(signatureInput, token.Message.Signature.ToArray()))
                 throw new SecurityTokenInvalidSignatureException("Invalid CWT signature.");
+            return signatureInput;
         }
         finally
         {
@@ -191,6 +196,7 @@ public sealed class CwtTokenHandler : TokenHandler
             || parameters.SignatureValidator is not null || parameters.SignatureValidatorUsingConfiguration is not null
             || parameters.IssuerSigningKeyResolver is not null || parameters.IssuerSigningKeyResolverUsingConfiguration is not null
             || parameters.TokenReader is not null || parameters.TypeValidator is not null || parameters.ValidTypes is not null
+            || parameters.TransformBeforeSignatureValidation is not null || parameters.IgnoreCaseWhenValidatingAudience
             || parameters.ValidateActor || parameters.ValidateSignatureLast)
             throw new SecurityTokenValidationException("The experimental CWT validator requires fixed issuer/key trust without metadata or JWT-specific hooks.");
 

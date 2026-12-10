@@ -3,7 +3,9 @@
 
 using System;
 using System.Formats.Cbor;
+using System.Globalization;
 using System.Linq;
+using System.Numerics;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Cose;
@@ -319,16 +321,23 @@ public class CwtTokenHandlerTests
         Assert.Equal(expected, string.Join("|", result.ClaimsIdentity.FindAll(claimType).Select(c => c.Value)));
     }
 
-    [Fact]
-    public async Task UnknownIntegerLabel_DuplicateOfSyntheticNameIsRejected()
+    [Theory]
+    [InlineData("cwt_claim_-68011", false)]
+    [InlineData("CWT_CLAIM_-68011", false)]
+    [InlineData("cwt_claim_custom", false)]
+    [InlineData("cwt_claim_-68011", true)]
+    public async Task TopLevelTextName_CannotUseReservedUnknownLabelPrefix(string name, bool withMatchingLabel)
     {
         // Arrange
         using var issuer = new MockIssuer();
         var encoded = issuer.CreateEstsToken(writeExtension: writer =>
         {
-            writer.WriteTextString("cwt_claim_-68011"); writer.WriteTextString("first");
-            writer.WriteInt32(-68011); writer.WriteTextString("second");
-        }, extensionCount: 2);
+            writer.WriteTextString(name); writer.WriteTextString("first");
+            if (withMatchingLabel)
+            {
+                writer.WriteInt32(-68011); writer.WriteTextString("second");
+            }
+        }, extensionCount: withMatchingLabel ? 2 : 1);
 
         // Act
         var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
@@ -743,6 +752,10 @@ public class CwtTokenHandlerTests
     [InlineData("issuer-hook", typeof(SecurityTokenValidationException))]
     [InlineData("async-issuer-hook", typeof(SecurityTokenValidationException))]
     [InlineData("disabled-lifetime", typeof(SecurityTokenValidationException))]
+    [InlineData("transform-hook", typeof(SecurityTokenValidationException))]
+    [InlineData("audience-trailing-slash", typeof(SecurityTokenInvalidAudienceException))]
+    [InlineData("audience-case", typeof(SecurityTokenInvalidAudienceException))]
+    [InlineData("audience-ignore-case", typeof(SecurityTokenValidationException))]
     public async Task InvalidTrustOrPolicy_ReturnsFailureWithoutIdentity(string mutation, Type exceptionType)
     {
         // Arrange
@@ -761,6 +774,10 @@ public class CwtTokenHandlerTests
             case "issuer-hook": issuer.Parameters.IssuerValidator = (_, _, _) => "https://issuer.example.test"; break;
             case "async-issuer-hook": issuer.Parameters.IssuerValidatorAsync = (_, _, _) => new ValueTask<string>("https://issuer.example.test"); break;
             case "disabled-lifetime": issuer.Parameters.ValidateLifetime = false; break;
+            case "transform-hook": issuer.Parameters.TransformBeforeSignatureValidation = (token, _) => token; break;
+            case "audience-trailing-slash": issuer.Parameters.ValidAudience = "api://resource/"; break;
+            case "audience-case": issuer.Parameters.ValidAudience = "API://resource"; break;
+            case "audience-ignore-case": issuer.Parameters.IgnoreCaseWhenValidatingAudience = true; break;
         }
 
         // Act
@@ -880,6 +897,88 @@ public class CwtTokenHandlerTests
         Assert.False(result.IsValid);
         Assert.IsAssignableFrom<SecurityTokenException>(result.Exception);
         Assert.Null(result.ClaimsIdentity);
+    }
+
+    [Theory]
+    [InlineData("outer-tag")]
+    [InlineData("high-s-signature")]
+    public async Task Replay_EquivalentRepresentationsShareOneReplayEntry(string variant)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var original = issuer.CreateToken();
+        var bytes = Base64UrlEncoder.DecodeBytes(original);
+        if (variant == "outer-tag")
+        {
+            var tagged = new CborWriter();
+            tagged.WriteTag((CborTag)61);
+            tagged.WriteEncodedValue(bytes);
+            bytes = tagged.Encode();
+        }
+        else
+        {
+            // ECDSA accepts (r, n - s) for the same message, so the signature can be re-encoded without the key.
+            var order = BigInteger.Parse("0FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", NumberStyles.HexNumber);
+            var s = new BigInteger(bytes.AsSpan(bytes.Length - 32), isUnsigned: true, isBigEndian: true);
+            var flipped = (order - s).ToByteArray(isUnsigned: true, isBigEndian: true);
+            Array.Clear(bytes, bytes.Length - 32, 32);
+            flipped.CopyTo(bytes, bytes.Length - flipped.Length);
+        }
+        var equivalent = Base64UrlEncoder.Encode(bytes);
+        Assert.NotEqual(original, equivalent);
+        var handler = new CwtTokenHandler();
+        var standalone = await handler.ValidateTokenAsync(equivalent, issuer.Parameters);
+        Assert.True(standalone.IsValid, standalone.Exception?.ToString());
+        var cache = new RecordingReplayCache();
+        issuer.Parameters.TokenReplayCache = cache;
+        issuer.Parameters.ValidateTokenReplay = true;
+
+        // Act
+        var first = await handler.ValidateTokenAsync(original, issuer.Parameters);
+        var replay = await handler.ValidateTokenAsync(equivalent, issuer.Parameters);
+
+        // Assert
+        Assert.True(first.IsValid, first.Exception?.ToString());
+        Assert.False(replay.IsValid);
+        Assert.IsType<SecurityTokenReplayDetectedException>(replay.Exception);
+        Assert.Single(cache.Entries);
+    }
+
+    [Fact]
+    public async Task ValidatedIdentity_UsesCallerFactoryAndCarriesTheToken()
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var parameters = new IdentityRecordingParameters(issuer.Parameters);
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(issuer.CreateToken(), parameters);
+
+        // Assert
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.Equal(1, parameters.Calls);
+        var identity = Assert.IsType<CaseSensitiveClaimsIdentity>(result.ClaimsIdentity);
+        Assert.Same(result.SecurityToken, identity.SecurityToken);
+        Assert.Equal("alice", identity.Name);
+        Assert.Equal(new[] { "Reader", "Writer" }, identity.FindAll("roles").Select(c => c.Value));
+    }
+
+    private sealed class RecordingReplayCache : ITokenReplayCache
+    {
+        public System.Collections.Generic.Dictionary<string, DateTime> Entries { get; } = new();
+        public bool TryAdd(string securityToken, DateTime expiresOn) => Entries.TryAdd(securityToken, expiresOn);
+        public bool TryFind(string securityToken) => Entries.ContainsKey(securityToken);
+    }
+
+    private sealed class IdentityRecordingParameters(TokenValidationParameters other) : TokenValidationParameters(other)
+    {
+        public int Calls { get; private set; }
+
+        public override ClaimsIdentity CreateClaimsIdentity(SecurityToken securityToken, string issuer)
+        {
+            Calls++;
+            return base.CreateClaimsIdentity(securityToken, issuer);
+        }
     }
 
     private sealed class MockIssuer : IDisposable
