@@ -6,6 +6,7 @@
     <MicrosoftBclCryptographyVersion>10.0.16</MicrosoftBclCryptographyVersion>
     <MicrosoftBclTimeProviderVersion>8.0.1</MicrosoftBclTimeProviderVersion>
     <MicrosoftCSharpVersion>4.5.0</MicrosoftCSharpVersion>
+    <MicrosoftNativeSymCryptVersion>103.13.1-git4862cabd.166581233</MicrosoftNativeSymCryptVersion>
     <MicrosoftSourceLinkGitHubVersion>1.0.0</MicrosoftSourceLinkGitHubVersion>
     <NetStandardVersion>2.0.3</NetStandardVersion>
     <NewtonsoftVersion>13.0.3</NewtonsoftVersion>

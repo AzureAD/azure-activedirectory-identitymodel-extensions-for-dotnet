@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\build\common.props" />
+  <PropertyGroup>
+    <TargetFrameworks>net472;netstandard2.0;net8.0;net10.0</TargetFrameworks>
+    <Description>Explicit ML-DSA and Composite ML-DSA key operations through SymCrypt. No token handling or backend selection.</Description>
+    <IsPackable Condition="'$(SkipSymCryptPack)' == 'true'">false</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- AOT is not claimed until an invoking native consumer has been qualified. -->
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Native.Cryptography.SymCrypt.SymCrypt" Version="$(MicrosoftNativeSymCryptVersion)" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt;PublicAPI.Unshipped.txt;InternalAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+  <Target Name="ValidateSymCryptDependency" BeforeTargets="CollectPackageReferences;GenerateNuspec">
+    <Error Condition="'$(MicrosoftNativeSymCryptVersion)' == '' or '$(MicrosoftNativeSymCryptVersion)' == '0.0.0'"
+           Text="An explicit published Microsoft.Native.Cryptography.SymCrypt.SymCrypt version is required." />
+  </Target>
+  <Target Name="ValidateSymCryptPackage" BeforeTargets="GenerateNuspec">
+    <Error Condition="'$(SymCryptValidationAssets)' != ''"
+           Text="Native assets must flow from the SymCrypt NuGet dependency, not be embedded from validation archives." />
+    <Error Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(MicrosoftNativeSymCryptVersion)', '^[^+]+-')) and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(PackageVersion)', '^[^+]+-'))"
+           Text="A prerelease SymCrypt dependency requires a prerelease Microsoft.IdentityModel.SymCrypt package." />
+  </Target>
+</Project>

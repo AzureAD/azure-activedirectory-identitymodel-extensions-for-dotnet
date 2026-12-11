@@ -1,0 +1,4 @@
+Microsoft.IdentityModel.SymCrypt.SymCryptNativeModule
+static Microsoft.IdentityModel.SymCrypt.SymCryptNativeModule.Bind<T>(string name) -> T
+static Microsoft.IdentityModel.SymCrypt.SymCryptNativeModule.Check(uint error, Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage operation) -> void
+static Microsoft.IdentityModel.SymCrypt.SymCryptNativeModule.Failure(Microsoft.IdentityModel.SymCrypt.SymCryptFailureStage stage, System.Exception cause = null, uint? nativeError = null) -> Microsoft.IdentityModel.SymCrypt.SymCryptException

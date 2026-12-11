@@ -14,6 +14,30 @@ Whether you're building secure APIs, implementing token validation, or managing 
 
 ## Versions
 
+### SymCrypt extraction (local, nonshipping design)
+
+`Microsoft.IdentityModel.SymCrypt` provides explicit ML-DSA and Composite ML-DSA
+key generation, import, public-key export, signing, and verification. Generated
+private keys stay in disposable native handles. Callers can also import raw
+key material without a .NET `MLDsa` instance. The package does not select a
+backend, load certificate credentials, handle JWTs, or depend on MSAL, Tokens,
+Protocols, or logging.
+
+Downstream consumers such as MSAL remain responsible for native-first selection,
+credential acquisition and disposal, JWTs, logging, and error translation.
+This package does not change KeyAttestation or enable Wilson JWT fallback.
+
+The package references the published native preview
+`Microsoft.Native.Cryptography.SymCrypt.SymCrypt` version
+`103.13.1-git4862cabd.166581233` transitively; it does not embed native archives.
+While that dependency is a prerelease, packing requires a prerelease managed
+package. Preview availability is not production approval, and local validation
+packages are not releases.
+Release order: approved native package, Wilson maintainer-owned normal release,
+then MSAL adoption and clean intended-feed validation of that actual release.
+This branch is for review only; no package publication or production adoption
+is authorized by this implementation.
+
 You can find the release notes for each version [here](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/releases). Older versions can be found [here](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/wiki/Release-Notes).
 
 ## Version Lifecycle and Support Matrix
