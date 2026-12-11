@@ -140,20 +140,84 @@ namespace Microsoft.IdentityModel.Validators.Tests
         }
 
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void CloudInstanceValidationPreservesUnsignedTokenPolicy(bool requireSignedTokens)
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void CloudInstanceValidationPreservesNullKeyPolicy(bool requireSignedTokens, bool validateIssuerSigningKey)
         {
             // Arrange
-            var validationParameters = new TokenValidationParameters { RequireSignedTokens = requireSignedTokens };
+            var validationParameters = new TokenValidationParameters
+            {
+                RequireSignedTokens = requireSignedTokens,
+                ValidateIssuerSigningKey = validateIssuerSigningKey
+            };
             validationParameters.EnableEntraIdSigningKeyCloudInstanceValidation();
 
             // Act and assert
-            if (requireSignedTokens)
+            if (requireSignedTokens && validateIssuerSigningKey)
                 Assert.Throws<ArgumentNullException>(() =>
                     Tokens.Validators.ValidateIssuerSecurityKey(null, new JwtSecurityToken(), validationParameters, null));
             else
                 Tokens.Validators.ValidateIssuerSecurityKey(null, new JwtSecurityToken(), validationParameters, null);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task CloudInstanceValidationPreservesCustomSignatureValidationWithoutSigningKey(bool usingConfiguration)
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            var signatureValidationParameters = new TokenValidationParameters
+            {
+                IssuerSigningKey = KeyingMaterial.DefaultX509Key_2048,
+                RequireSignedTokens = true,
+                ValidateIssuerSigningKey = false,
+                ValidateIssuer = false,
+                ValidateAudience = false,
+                ValidateLifetime = false
+            };
+            var validationParameters = signatureValidationParameters.Clone();
+            bool signatureValidated = false;
+
+            SecurityToken ValidateSignature(string encodedToken)
+            {
+                var result = handler.ValidateTokenAsync(encodedToken, signatureValidationParameters).GetAwaiter().GetResult();
+                Assert.True(result.IsValid, result.Exception?.ToString());
+                signatureValidated = true;
+                return new JsonWebToken(encodedToken);
+            }
+
+            if (usingConfiguration)
+                validationParameters.SignatureValidatorUsingConfiguration = (encodedToken, parameters, configuration) => ValidateSignature(encodedToken);
+            else
+                validationParameters.SignatureValidator = (encodedToken, parameters) => ValidateSignature(encodedToken);
+
+            validationParameters.EnableEntraIdSigningKeyCloudInstanceValidation();
+
+            // Act
+            var validationResult = await handler.ValidateTokenAsync(Default.AsymmetricJws, validationParameters);
+
+            // Assert
+            Assert.True(signatureValidated);
+            Assert.True(validationResult.IsValid, validationResult.Exception?.ToString());
+            Assert.Null(validationResult.SecurityToken.SigningKey);
+        }
+
+        [Fact]
+        public void CloudInstanceValidationRejectsCloudMismatchWhenSigningKeyValidationIsDisabled()
+        {
+            // Arrange
+            var signingKey = KeyingMaterial.DefaultX509Key_2048;
+            var configuration = CreateCloudInstanceConfiguration(signingKey);
+            configuration.AdditionalData["cloud_instance_name"] = "different-cloud";
+            var validationParameters = new TokenValidationParameters { ValidateIssuerSigningKey = false };
+            validationParameters.EnableEntraIdSigningKeyCloudInstanceValidation();
+
+            // Act and assert
+            Assert.Throws<SecurityTokenInvalidCloudInstanceException>(() =>
+                Tokens.Validators.ValidateIssuerSecurityKey(signingKey, new JsonWebToken(Default.AsymmetricJws), validationParameters, configuration));
         }
 
         private static OpenIdConnectConfiguration CreateCloudInstanceConfiguration(X509SecurityKey signingKey)

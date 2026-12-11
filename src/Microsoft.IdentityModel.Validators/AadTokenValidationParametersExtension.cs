@@ -43,7 +43,7 @@ namespace Microsoft.IdentityModel.Validators
                 if (userProvidedIssuerSigningKeyValidator != null)
                     return userProvidedIssuerSigningKeyValidator(securityKey, securityToken, tvp);
 
-                return ValidateIssuerSigningKeyCertificate(securityKey, tvp);
+                return !tvp.ValidateIssuerSigningKey || ValidateIssuerSigningKeyCertificate(securityKey, tvp);
             };
         }
 
