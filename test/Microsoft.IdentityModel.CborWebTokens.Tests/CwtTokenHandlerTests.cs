@@ -6,6 +6,7 @@ using System.Formats.Cbor;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Cose;
@@ -912,6 +913,62 @@ public class CwtTokenHandlerTests
         Assert.Null(result.SecondarySigningKey);
         Assert.Equal(0, secondary.Calls);
         Assert.NotNull(result.ClaimsIdentity.FindFirst("xms_sig2"));
+    }
+
+
+    [Fact]
+    public async Task SecondarySignature_AccessorReturnsCopiesThatDoNotAffectValidation()
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        using var secondary = new SecondaryKey();
+        issuer.Parameters.SecondarySignatureValidationParameters = new SecondarySignatureValidationParameters
+        {
+            RequireSignature = true,
+            ValidAlgorithms = { SecurityAlgorithms.EcdsaSha256 },
+            SignatureValidator = secondary.Validate,
+        };
+        var handler = new CwtTokenHandler();
+        var token = handler.ReadCwtToken(issuer.CreateSecondaryToken(secondary));
+        Assert.True(token.TryGetSecondarySignature(out var signingInput, out var signature));
+        Assert.True(MemoryMarshal.TryGetArray(signingInput, out var inputArray));
+        Assert.True(MemoryMarshal.TryGetArray(signature, out var signatureArray));
+        inputArray.Array![inputArray.Offset] ^= 0xFF;
+        signatureArray.Array![signatureArray.Offset] ^= 0xFF;
+
+        // Act
+        var result = await handler.ValidateTokenAsync(token, issuer.Parameters);
+
+        // Assert
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.True(token.TryGetSecondarySignature(out var again, out _));
+        Assert.NotEqual(signingInput.ToArray(), again.ToArray());
+    }
+
+    [Fact]
+    public async Task SecondarySignature_ReusedTokenDoesNotKeepEarlierKey()
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        using var secondary = new SecondaryKey();
+        var withPolicy = issuer.Parameters.Clone();
+        withPolicy.SecondarySignatureValidationParameters = new SecondarySignatureValidationParameters
+        {
+            ValidAlgorithms = { SecurityAlgorithms.EcdsaSha256 },
+            SignatureValidator = secondary.Validate,
+        };
+        var handler = new CwtTokenHandler();
+        var token = handler.ReadCwtToken(issuer.CreateSecondaryToken(secondary));
+        var first = await handler.ValidateTokenAsync(token, withPolicy);
+        Assert.Same(secondary.SecurityKey, first.SecurityToken.SecondarySigningKey);
+
+        // Act
+        var second = await handler.ValidateTokenAsync(token, issuer.Parameters);
+
+        // Assert
+        Assert.True(second.IsValid, second.Exception?.ToString());
+        Assert.Null(second.SecondarySigningKey);
+        Assert.Null(second.SecurityToken.SecondarySigningKey);
     }
 
     [Fact]

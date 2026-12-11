@@ -154,13 +154,21 @@ namespace Microsoft.IdentityModel.CborWebTokens
         /// <returns>Whether the token carries well-formed <c>xms_alg2</c>, <c>xms_kid2</c> and <c>xms_sig2</c> claims.</returns>
         /// <remarks>
         /// A <see cref="SecondarySignatureValidator"/> uses these values to verify the proof with an application-owned key.
+        /// Each call returns new copies, so changes to the returned bytes do not affect later calls or validation.
         /// </remarks>
         public bool TryGetSecondarySignature(out ReadOnlyMemory<byte> signingInput, out ReadOnlyMemory<byte> signature)
         {
             var proof = GetSecondarySignatureProof();
-            signingInput = proof.SigningInput;
-            signature = proof.Signature;
-            return proof.IsPresent && proof.Error is null;
+            if (!proof.IsPresent || proof.Error is not null)
+            {
+                signingInput = default;
+                signature = default;
+                return false;
+            }
+
+            signingInput = proof.SigningInput.ToArray();
+            signature = proof.Signature.ToArray();
+            return true;
         }
 
         internal SecondarySignatureProof GetSecondarySignatureProof() =>

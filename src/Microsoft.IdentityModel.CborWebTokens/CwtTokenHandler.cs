@@ -83,6 +83,8 @@ public sealed class CwtTokenHandler : TokenHandler
         if (token is not CwtSecurityToken cwt)
             return FailureAsync(new ArgumentException("Expected a CwtSecurityToken.", nameof(token)));
 
+        // The token property reports the most recent validation, also when the caller reuses a parsed token.
+        cwt.SecondarySigningKey = null;
         try
         {
             if (cwt.EncodedToken.Length > MaximumTokenSizeInBytes)
@@ -186,7 +188,6 @@ public sealed class CwtTokenHandler : TokenHandler
         TokenValidationParameters parameters,
         TimeProvider timeProvider)
     {
-        token.SecondarySigningKey = null;
         var proof = token.GetSecondarySignatureProof();
         if (!proof.IsPresent)
             return secondaryParameters.RequireSignature
