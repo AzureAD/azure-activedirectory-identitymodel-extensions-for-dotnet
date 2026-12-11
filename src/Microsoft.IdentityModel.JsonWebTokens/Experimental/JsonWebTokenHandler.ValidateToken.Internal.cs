@@ -160,7 +160,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     {
                         BaseConfiguration lkgConfiguration = validConfigurations[i];
                         if (secondaryKeyId is not null
-                            ? TokenUtilities.IsRecoverableSecondarySignatureConfiguration(secondaryKeyId, currentConfiguration, lkgConfiguration)
+                            ? TokenUtilities.IsRecoverableSecondarySignatureConfiguration(
+                                secondaryKeyId, currentConfiguration, lkgConfiguration, result.Error.ConfigurationRecoveryUsesSignatureValidator)
                             : TokenUtilities.IsRecoverableConfigurationAndExceptionType(
                                 jsonWebToken.Kid, currentConfiguration, lkgConfiguration, failureType))
                         {

@@ -117,6 +117,61 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             Assert.Equal(0, factory.ReleaseCount);
         }
 
+        [Fact]
+        public async Task CustomSecondaryProvider_WithoutOffsetOverload_VerifiesPooledBuffers()
+        {
+            // Arrange
+            var factory = new ExactArraySignatureProviderFactory();
+            var key = new SymmetricSecurityKey(((SymmetricSecurityKey)SecondaryCredentials.Key).Key)
+            {
+                KeyId = SecondaryCredentials.Key.KeyId,
+                CryptoProviderFactory = factory
+            };
+
+            // Act / Assert
+            await AssertValidation(new JsonWebTokenHandler().CreateToken(Descriptor()), true, SecondaryParameters(),
+                secondaryKeys: [key]);
+            Assert.Equal(2, factory.VerifyCount);
+        }
+
+        private sealed class ExactArraySignatureProviderFactory : CryptoProviderFactory
+        {
+            public int VerifyCount { get; private set; }
+
+            public override SignatureProvider CreateForVerifying(SecurityKey key, string algorithm) =>
+                new ExactArraySignatureProvider(key, algorithm, this);
+
+            public override void ReleaseSignatureProvider(SignatureProvider signatureProvider) => signatureProvider.Dispose();
+
+            // Implements only the required overload, so the base offset overload throws NotImplementedException.
+            private sealed class ExactArraySignatureProvider : SignatureProvider
+            {
+                private readonly SymmetricSignatureProvider _inner;
+                private readonly ExactArraySignatureProviderFactory _factory;
+
+                internal ExactArraySignatureProvider(SecurityKey key, string algorithm, ExactArraySignatureProviderFactory factory)
+                    : base(key, algorithm)
+                {
+                    _inner = new SymmetricSignatureProvider(key, algorithm, false);
+                    _factory = factory;
+                }
+
+                public override bool Verify(byte[] input, byte[] signature)
+                {
+                    _factory.VerifyCount++;
+                    return _inner.Verify(input, signature);
+                }
+
+                public override byte[] Sign(byte[] input) => throw new NotSupportedException();
+
+                protected override void Dispose(bool disposing)
+                {
+                    if (disposing)
+                        _inner.Dispose();
+                }
+            }
+        }
+
         [Theory]
         [InlineData(false, false, false)]
         [InlineData(true, false, false)]
@@ -1176,6 +1231,60 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             Assert.Equal(2, manager.GetBaseConfigurationCallCount);
             Assert.Same(returnPreviousKey ? previousKey : replacementKey, token.SecondarySigningKey);
             Assert.Same(Default.AsymmetricSigningCredentials.Key, token.SigningKey);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SecondarySignatureOverride_LkgRetriesCallbackWithoutConfigurationKey(bool resultBased)
+        {
+            // Arrange
+            var configuration = Configuration(SecondaryCredentials.Key);
+            // The LKG snapshot has no key with the secondary key ID; the callback resolves an external key.
+            var lkg = Configuration();
+            var manager = new MockConfigurationManager<BaseConfiguration>(configuration)
+            {
+                RefreshedConfiguration = configuration,
+                UseLastKnownGoodConfiguration = true
+            };
+            manager.LastKnownGoodConfiguration = lkg;
+            var seen = new List<BaseConfiguration>();
+            var policy = SecondaryParameters();
+            policy.SignatureValidator = (_, _, actualConfiguration, _) =>
+            {
+                seen.Add(actualConfiguration);
+                if (ReferenceEquals(actualConfiguration, configuration))
+                    throw new SecurityTokenSignatureKeyNotFoundException("external secondary key not available");
+
+                return SecondaryCredentials.Key;
+            };
+            var handler = new JsonWebTokenHandler();
+            var token = new JsonWebToken(handler.CreateToken(Descriptor()));
+
+            // Act / Assert
+            if (resultBased)
+            {
+                var parameters = ValidationUtils.CreateValidationParameters();
+                parameters.ConfigurationManager = manager;
+                parameters.IssuerValidatorAsync = SkipValidationDelegates.SkipIssuerValidation;
+                parameters.SecondarySignatureValidationParameters = policy;
+                var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, parameters, new CallContext());
+                Assert.True(result.Succeeded, result.Succeeded ? null : result.Error.Message);
+            }
+            else
+            {
+                var parameters = ValidationUtils.CreateTokenValidationParameters();
+                parameters.ConfigurationManager = manager;
+                parameters.ValidateIssuer = false;
+                parameters.SecondarySignatureValidationParameters = policy;
+                var result = await handler.ValidateTokenAsync((SecurityToken)token, parameters);
+                Assert.True(result.IsValid, result.Exception?.ToString());
+            }
+
+            Assert.Collection(seen,
+                actual => Assert.Same(configuration, actual),
+                actual => Assert.Same(lkg, actual));
+            Assert.Same(SecondaryCredentials.Key, token.SecondarySigningKey);
         }
 
         [Theory]

@@ -226,6 +226,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 && keyId is string recoveryKeyId && !string.IsNullOrEmpty(recoveryKeyId))
             {
                 result.Error.ConfigurationRecoveryKeyId = recoveryKeyId;
+                result.Error.ConfigurationRecoveryUsesSignatureValidator = parameters.SignatureValidator is not null;
             }
 
             return result;

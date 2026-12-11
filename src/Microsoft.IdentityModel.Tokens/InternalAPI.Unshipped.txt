@@ -6,7 +6,9 @@ Microsoft.IdentityModel.Tokens.Experimental.ValidationError.IsConfigurationIndep
 Microsoft.IdentityModel.Tokens.Experimental.ValidationError.IsConfigurationIndependent.set -> void
 Microsoft.IdentityModel.Tokens.Experimental.ValidationError.ConfigurationRecoveryKeyId.get -> string
 Microsoft.IdentityModel.Tokens.Experimental.ValidationError.ConfigurationRecoveryKeyId.set -> void
-static Microsoft.IdentityModel.Tokens.TokenUtilities.IsRecoverableSecondarySignatureConfiguration(string keyId, Microsoft.IdentityModel.Tokens.BaseConfiguration currentConfiguration, Microsoft.IdentityModel.Tokens.BaseConfiguration lkgConfiguration) -> bool
+Microsoft.IdentityModel.Tokens.Experimental.ValidationError.ConfigurationRecoveryUsesSignatureValidator.get -> bool
+Microsoft.IdentityModel.Tokens.Experimental.ValidationError.ConfigurationRecoveryUsesSignatureValidator.set -> void
+static Microsoft.IdentityModel.Tokens.TokenUtilities.IsRecoverableSecondarySignatureConfiguration(string keyId, Microsoft.IdentityModel.Tokens.BaseConfiguration currentConfiguration, Microsoft.IdentityModel.Tokens.BaseConfiguration lkgConfiguration, bool usesSignatureValidator) -> bool
 static Microsoft.IdentityModel.Tokens.TokenUtilities.IsRecoverableValidationError(Microsoft.IdentityModel.Tokens.Experimental.ValidationError validationError, bool configContainsDecryptionKeys) -> bool
 Microsoft.IdentityModel.Tokens.SecurityToken.SecondarySigningKey.set -> void
 Microsoft.IdentityModel.Tokens.TokenValidationResult.SecondarySigningKey.set -> void
