@@ -796,6 +796,329 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             TestUtilities.AssertFailIfErrors(context);
         }
 
+        public static TheoryData<string> InvalidIntegerArrayTheoryData => new TheoryData<string>
+        {
+            { "[\"a\"]" },
+            { "[true]" },
+            { "[false]" },
+            { "[null]" },
+            { "[1,\"2\"]" },
+            { "[\"1\",2]" },
+            { "[{}]" },
+            { "[[1]]" },
+            { "[1.5]" },
+            { "[\"1\"]" }
+        };
+
+        public static TheoryData<string, bool, int[]> IntArrayValueTheoryData
+        {
+            get
+            {
+                var theoryData = new TheoryData<string, bool, int[]>();
+                foreach (string json in InvalidIntegerArrayTheoryData)
+                    theoryData.Add(json, false, null);
+
+                theoryData.Add("[2147483648]", false, null);
+                theoryData.Add("[-2147483649]", false, null);
+                theoryData.Add("[1,2]", true, new[] { 1, 2 });
+                theoryData.Add("[2147483647,-2147483648]", true, new[] { int.MaxValue, int.MinValue });
+                theoryData.Add("[0]", true, new[] { 0 });
+                theoryData.Add("[-1]", true, new[] { -1 });
+                theoryData.Add("[]", true, Array.Empty<int>());
+                theoryData.Add("5", true, new[] { 5 });
+                theoryData.Add("\"a\"", false, null);
+                theoryData.Add("null", true, null);
+                theoryData.Add(null, false, null);
+                return theoryData;
+            }
+        }
+
+        [Theory, MemberData(nameof(IntArrayValueTheoryData))]
+        public void TryGetPayloadValueIntArray(string jsonValue, bool expectedFound, int[] expected)
+        {
+            // Arrange
+            string json = jsonValue is null ? "{}" : "{\"ids\":" + jsonValue + "}";
+            var token = new JsonWebToken(json, json);
+
+            // Act
+            bool payloadFound = token.TryGetPayloadValue("ids", out int[] payloadValue);
+            bool headerFound = token.TryGetHeaderValue("ids", out int[] headerValue);
+
+            // Assert
+            Assert.Equal(expectedFound, payloadFound);
+            Assert.Equal(expectedFound, headerFound);
+            Assert.Equal(expected, payloadValue);
+            Assert.Equal(expected, headerValue);
+        }
+
+        public static TheoryData<string, bool, long[]> LongArrayValueTheoryData
+        {
+            get
+            {
+                var theoryData = new TheoryData<string, bool, long[]>();
+                foreach (string json in InvalidIntegerArrayTheoryData)
+                    theoryData.Add(json, false, null);
+
+                theoryData.Add("[9223372036854775808]", false, null);
+                theoryData.Add("[1,2]", true, new[] { 1L, 2L });
+                theoryData.Add("[9223372036854775807,-9223372036854775808]", true, new[] { long.MaxValue, long.MinValue });
+                theoryData.Add("[0]", true, new[] { 0L });
+                theoryData.Add("[-1]", true, new[] { -1L });
+                theoryData.Add("[]", true, Array.Empty<long>());
+                theoryData.Add("5", true, new[] { 5L });
+                theoryData.Add("\"a\"", false, null);
+                theoryData.Add("null", true, null);
+                theoryData.Add(null, false, null);
+                return theoryData;
+            }
+        }
+
+        [Theory, MemberData(nameof(LongArrayValueTheoryData))]
+        public void TryGetPayloadValueLongArray(string jsonValue, bool expectedFound, long[] expected)
+        {
+            // Arrange
+            string json = jsonValue is null ? "{}" : "{\"ids\":" + jsonValue + "}";
+            var token = new JsonWebToken(json, json);
+
+            // Act
+            bool payloadFound = token.TryGetPayloadValue("ids", out long[] payloadValue);
+            bool headerFound = token.TryGetHeaderValue("ids", out long[] headerValue);
+
+            // Assert
+            Assert.Equal(expectedFound, payloadFound);
+            Assert.Equal(expectedFound, headerFound);
+            Assert.Equal(expected, payloadValue);
+            Assert.Equal(expected, headerValue);
+        }
+
+        [Theory, MemberData(nameof(InvalidIntegerArrayTheoryData))]
+        public void GetPayloadValueInvalidIntegerArray(string jsonValue)
+        {
+            // Arrange
+            var token = new JsonWebToken("{\"alg\":\"none\"}", "{\"ids\":" + jsonValue + ",\"name\":\"Ada\"}");
+
+            // Act
+            bool found = token.TryGetPayloadValue("name", out int scalar);
+            var scalarException = Assert.Throws<ArgumentException>(() => token.GetPayloadValue<int>("name"));
+            var intArrayException = Assert.Throws<ArgumentException>(() => token.GetPayloadValue<int[]>("ids"));
+            var longArrayException = Assert.Throws<ArgumentException>(() => token.GetPayloadValue<long[]>("ids"));
+
+            // Assert
+            Assert.False(found);
+            Assert.Equal(default, scalar);
+            Assert.StartsWith("IDX14305:", scalarException.Message);
+            Assert.StartsWith("IDX14305:", intArrayException.Message);
+            Assert.StartsWith("IDX14305:", longArrayException.Message);
+        }
+
+        public static TheoryData<string> StringCollectionDictionaryValueTheoryData => new TheoryData<string>
+        {
+            { "\"a\"" },
+            { "5" },
+            { "true" },
+            { "false" },
+            { "null" },
+            { "{}" }
+        };
+
+        [Theory, MemberData(nameof(StringCollectionDictionaryValueTheoryData))]
+        public void TryGetPayloadValueStringCollectionDictionaryRejectsNonArray(string jsonValue)
+        {
+            // Arrange
+            string json = "{\"items\":{\"valid\":[],\"invalid\":" + jsonValue + "}}";
+            var token = new JsonWebToken(json, json);
+
+            // Act / Assert
+            Assert.False(token.TryGetPayloadValue("items", out Dictionary<string, string[]> arrays));
+            Assert.Null(arrays);
+            Assert.False(token.TryGetPayloadValue("items", out Dictionary<string, List<string>> lists));
+            Assert.Null(lists);
+            Assert.False(token.TryGetPayloadValue("items", out Dictionary<string, Collection<string>> collections));
+            Assert.Null(collections);
+            Assert.False(token.TryGetHeaderValue("items", out Dictionary<string, string[]> headerArrays));
+            Assert.Null(headerArrays);
+            Assert.False(token.TryGetHeaderValue("items", out Dictionary<string, List<string>> headerLists));
+            Assert.Null(headerLists);
+            Assert.False(token.TryGetHeaderValue("items", out Dictionary<string, Collection<string>> headerCollections));
+            Assert.Null(headerCollections);
+        }
+
+        [Fact]
+        public void TryGetPayloadValueStringCollectionDictionaryPreservesArrays()
+        {
+            // Arrange
+            var token = new JsonWebToken("{\"alg\":\"none\"}", "{\"items\":{\"values\":[\"a\",1,true,null,{},[]],\"empty\":[]}}");
+            string[] expected = { "a", "1", "true", "null", "{}", "[]" };
+
+            // Act / Assert
+            Assert.True(token.TryGetPayloadValue("items", out Dictionary<string, string[]> arrays));
+            Assert.Equal(expected, arrays["values"]);
+            Assert.Empty(arrays["empty"]);
+            Assert.True(token.TryGetPayloadValue("items", out Dictionary<string, List<string>> lists));
+            Assert.Equal(expected, lists["values"]);
+            Assert.Empty(lists["empty"]);
+            Assert.True(token.TryGetPayloadValue("items", out Dictionary<string, Collection<string>> collections));
+            Assert.Equal(expected, collections["values"]);
+            Assert.Empty(collections["empty"]);
+        }
+
+        public static TheoryData<bool> IntegerArrayReaderTheoryData => new TheoryData<bool>
+        {
+            { false },
+            { true }
+        };
+
+        [Theory, MemberData(nameof(IntegerArrayReaderTheoryData))]
+        public void IntegerArrayEncodedTokenEntryPointsPreserveState(bool useHandler)
+        {
+            // Arrange
+            string json = "{\"alg\":\"none\",\"ids\":[1,\"x\",3],\"good\":[1,2],\"IDs\":[7]}";
+            string encoded = Base64UrlEncoder.Encode(json) + "." + Base64UrlEncoder.Encode(json) + ".";
+            var token = useHandler ? new JsonWebTokenHandler().ReadJsonWebToken(encoded) : new JsonWebToken(encoded);
+            int[] integers = { 99 };
+            long[] longs = { 99 };
+
+            // Act / Assert
+            for (int i = 0; i < 2; i++)
+            {
+                Assert.False(token.TryGetPayloadValue("ids", out integers));
+                Assert.Null(integers);
+                Assert.False(token.TryGetPayloadValue("ids", out longs));
+                Assert.Null(longs);
+                Assert.False(token.TryGetValue("ids", out integers));
+                Assert.Null(integers);
+                Assert.False(token.TryGetValue("ids", out longs));
+                Assert.Null(longs);
+                Assert.False(token.TryGetHeaderValue("ids", out integers));
+                Assert.Null(integers);
+                Assert.False(token.TryGetHeaderValue("ids", out longs));
+                Assert.Null(longs);
+            }
+
+            Assert.StartsWith("IDX14305:", Assert.Throws<ArgumentException>(() => token.GetHeaderValue<int[]>("ids")).Message);
+            Assert.StartsWith("IDX14305:", Assert.Throws<ArgumentException>(() => token.GetHeaderValue<long[]>("ids")).Message);
+            Assert.StartsWith("IDX14305:", Assert.Throws<ArgumentException>(() => token.GetPayloadValue<int[]>("ids")).Message);
+            Assert.StartsWith("IDX14305:", Assert.Throws<ArgumentException>(() => token.GetPayloadValue<long[]>("ids")).Message);
+            Assert.True(token.TryGetPayloadValue("ids", out string[] strings));
+            Assert.Equal(new[] { "1", "x", "3" }, strings);
+            Assert.True(token.TryGetPayloadValue("ids", out object value));
+            Assert.Equal("[1,\"x\",3]", Assert.IsType<JsonElement>(value).GetRawText());
+            Assert.True(token.TryGetPayloadValue("ids", out List<object> objects));
+            Assert.Equal(new object[] { 1, "x", 3 }, objects);
+            Assert.Equal(new[] { "1", "x", "3" }, token.GetHeaderValue<string[]>("ids"));
+            Assert.Equal(new[] { "1", "x", "3" }, token.GetPayloadValue<string[]>("ids"));
+            Assert.True(token.TryGetPayloadValue("good", out integers));
+            Assert.Equal(new[] { 1, 2 }, integers);
+            Assert.True(token.TryGetHeaderValue("good", out longs));
+            Assert.Equal(new[] { 1L, 2L }, longs);
+            Assert.True(token.TryGetPayloadValue("IDs", out integers));
+            Assert.Equal(new[] { 7 }, integers);
+        }
+
+        public static TheoryData<string, bool, int[], long[]> IntegerArrayAdditionalValueTheoryData => new TheoryData<string, bool, int[], long[]>
+        {
+            { "[1,\"x\",3]", false, null, null },
+            { "[" + string.Join(",", Enumerable.Range(1, 128)) + ",\"x\"]", false, null, null },
+            { "[-0]", true, new[] { 0 }, new[] { 0L } },
+            { "[1e2]", false, null, null },
+            { "[1.0]", false, null, null },
+            { "[1E+2]", false, null, null },
+            { "[ 1 , 2 ]", true, new[] { 1, 2 }, new[] { 1L, 2L } },
+            { "[-9223372036854775809]", false, null, null }
+        };
+
+        [Theory, MemberData(nameof(IntegerArrayAdditionalValueTheoryData))]
+        public void IntegerArrayAdditionalValues(string jsonValue, bool expectedFound, int[] expectedIntegers, long[] expectedLongs)
+        {
+            // Arrange
+            string json = "{\"ids\":" + jsonValue + "}";
+            var token = new JsonWebToken(json, json);
+
+            // Act / Assert
+            Assert.Equal(expectedFound, token.TryGetPayloadValue("ids", out int[] integers));
+            Assert.Equal(expectedIntegers, integers);
+            Assert.Equal(expectedFound, token.TryGetPayloadValue("ids", out long[] longs));
+            Assert.Equal(expectedLongs, longs);
+            Assert.Equal(expectedFound, token.TryGetHeaderValue("ids", out integers));
+            Assert.Equal(expectedIntegers, integers);
+            Assert.Equal(expectedFound, token.TryGetHeaderValue("ids", out longs));
+            Assert.Equal(expectedLongs, longs);
+        }
+
+        public static TheoryData<string, bool, int[]> IntegerArrayClaimNameTheoryData => new TheoryData<string, bool, int[]>
+        {
+            { "{\"ids\":[0],\"ids\":[1,2]}", true, new[] { 1, 2 } },
+            { "{\"ids\":[\"x\"],\"ids\":[1,2]}", true, new[] { 1, 2 } },
+            { "{\"ids\":[1,2],\"ids\":[\"x\"]}", false, null },
+            { "{\"Ids\":[9]}", false, null },
+            { "{\"Ids\":[9],\"ids\":[1,2]}", true, new[] { 1, 2 } },
+            { "{\"ids\":[1,2],\"IDS\":[9]}", true, new[] { 1, 2 } }
+        };
+
+        [Theory, MemberData(nameof(IntegerArrayClaimNameTheoryData))]
+        public void IntegerArrayClaimNames(string json, bool expectedFound, int[] expected)
+        {
+            // Arrange
+            var token = new JsonWebToken(json, json);
+            long[] expectedLongs = expected?.Select(value => (long)value).ToArray();
+
+            // Act / Assert
+            Assert.Equal(expectedFound, token.TryGetPayloadValue("ids", out int[] integers));
+            Assert.Equal(expected, integers);
+            Assert.Equal(expectedFound, token.TryGetHeaderValue("ids", out integers));
+            Assert.Equal(expected, integers);
+            Assert.Equal(expectedFound, token.TryGetPayloadValue("ids", out long[] longs));
+            Assert.Equal(expectedLongs, longs);
+            Assert.Equal(expectedFound, token.TryGetHeaderValue("ids", out longs));
+            Assert.Equal(expectedLongs, longs);
+        }
+
+        [Theory, MemberData(nameof(StringCollectionDictionaryValueTheoryData))]
+        public void StringCollectionDictionaryGettersUseConversionException(string jsonValue)
+        {
+            // Arrange
+            string json = "{\"items\":{\"invalid\":" + jsonValue + "}}";
+            var token = new JsonWebToken(json, json);
+
+            // Act / Assert
+            Assert.StartsWith("IDX14305:", Assert.Throws<ArgumentException>(() => token.GetPayloadValue<Dictionary<string, string[]>>("items")).Message);
+            Assert.StartsWith("IDX14305:", Assert.Throws<ArgumentException>(() => token.GetHeaderValue<Dictionary<string, string[]>>("items")).Message);
+            Assert.StartsWith("IDX14305:", Assert.Throws<ArgumentException>(() => token.GetPayloadValue<Dictionary<string, List<string>>>("items")).Message);
+            Assert.StartsWith("IDX14305:", Assert.Throws<ArgumentException>(() => token.GetHeaderValue<Dictionary<string, List<string>>>("items")).Message);
+            Assert.StartsWith("IDX14305:", Assert.Throws<ArgumentException>(() => token.GetPayloadValue<Dictionary<string, Collection<string>>>("items")).Message);
+            Assert.StartsWith("IDX14305:", Assert.Throws<ArgumentException>(() => token.GetHeaderValue<Dictionary<string, Collection<string>>>("items")).Message);
+        }
+
+        [Theory, MemberData(nameof(IntegerArrayReaderTheoryData))]
+        public void StringCollectionDictionaryEncodedTokenEntryPoints(bool useHandler)
+        {
+            // Arrange
+            string json = "{\"alg\":\"none\",\"items\":{\"values\":[\"a\",1,true,null,{},[]],\"empty\":[]},\"empty\":{},\"bad\":{\"valid\":[],\"invalid\":5}}";
+            string encoded = Base64UrlEncoder.Encode(json) + "." + Base64UrlEncoder.Encode(json) + ".";
+            var token = useHandler ? new JsonWebTokenHandler().ReadJsonWebToken(encoded) : new JsonWebToken(encoded);
+            string[] expected = { "a", "1", "true", "null", "{}", "[]" };
+            var arrays = new Dictionary<string, string[]> { { "previous", expected } };
+            var lists = new Dictionary<string, List<string>> { { "previous", expected.ToList() } };
+            var collections = new Dictionary<string, Collection<string>> { { "previous", new Collection<string>(expected) } };
+
+            // Act / Assert
+            Assert.False(token.TryGetValue("bad", out arrays));
+            Assert.Null(arrays);
+            Assert.False(token.TryGetValue("bad", out lists));
+            Assert.Null(lists);
+            Assert.False(token.TryGetValue("bad", out collections));
+            Assert.Null(collections);
+            Assert.Equal(expected, token.GetHeaderValue<Dictionary<string, string[]>>("items")["values"]);
+            Assert.Equal(expected, token.GetHeaderValue<Dictionary<string, List<string>>>("items")["values"]);
+            Assert.Equal(expected, token.GetHeaderValue<Dictionary<string, Collection<string>>>("items")["values"]);
+            Assert.Equal(expected, token.GetPayloadValue<Dictionary<string, string[]>>("items")["values"]);
+            Assert.Equal(expected, token.GetPayloadValue<Dictionary<string, List<string>>>("items")["values"]);
+            Assert.Equal(expected, token.GetPayloadValue<Dictionary<string, Collection<string>>>("items")["values"]);
+            Assert.Empty(token.GetPayloadValue<Dictionary<string, string[]>>("empty"));
+            Assert.Empty(token.GetPayloadValue<Dictionary<string, List<string>>>("empty"));
+            Assert.Empty(token.GetPayloadValue<Dictionary<string, Collection<string>>>("empty"));
+        }
+
         [Theory, MemberData(nameof(GetPayloadSubClaimValueTheoryData), DisableDiscoveryEnumeration = true)]
         public void GetPayloadSubClaimValue(GetPayloadValueTheoryData theoryData)
         {

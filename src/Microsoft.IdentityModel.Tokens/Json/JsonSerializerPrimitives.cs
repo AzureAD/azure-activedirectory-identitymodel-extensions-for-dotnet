@@ -239,7 +239,10 @@ namespace Microsoft.IdentityModel.Tokens.Json
                     foreach (JsonProperty property in jsonElement.EnumerateObject())
                     {
                         if (property.Value.ValueKind != JsonValueKind.Array)
-                            dictionary[property.Name] = new string[] { property.Value.GetRawText() };
+                        {
+                            t = default;
+                            return false;
+                        }
 
                         int numItems = 0;
                         foreach (JsonElement j in property.Value.EnumerateArray())
@@ -265,7 +268,10 @@ namespace Microsoft.IdentityModel.Tokens.Json
                     foreach (JsonProperty property in jsonElement.EnumerateObject())
                     {
                         if (property.Value.ValueKind != JsonValueKind.Array)
-                            dictionary[property.Name] = new List<string> { property.Value.GetRawText() };
+                        {
+                            t = default;
+                            return false;
+                        }
 
                         List<string> items = new();
                         foreach (JsonElement j in property.Value.EnumerateArray())
@@ -286,7 +292,10 @@ namespace Microsoft.IdentityModel.Tokens.Json
                     foreach (JsonProperty property in jsonElement.EnumerateObject())
                     {
                         if (property.Value.ValueKind != JsonValueKind.Array)
-                            dictionary[property.Name] = new Collection<string> { property.Value.GetRawText() };
+                        {
+                            t = default;
+                            return false;
+                        }
 
                         Collection<string> items = new();
                         foreach (JsonElement j in property.Value.EnumerateArray())
@@ -436,6 +445,13 @@ namespace Microsoft.IdentityModel.Tokens.Json
                     numItems = 0;
 
                     foreach (JsonElement j in jsonElement.EnumerateArray())
+                    {
+                        if (j.ValueKind != JsonValueKind.Number)
+                        {
+                            t = default;
+                            return false;
+                        }
+
                         if (j.TryGetInt32(out int i))
                             items[numItems++] = i;
                         else if (int.TryParse(j.GetRawText(), out int value))
@@ -445,6 +461,7 @@ namespace Microsoft.IdentityModel.Tokens.Json
                             t = default;
                             return false;
                         }
+                    }
 
                     t = (T)(object)items;
                     return true;
@@ -459,6 +476,12 @@ namespace Microsoft.IdentityModel.Tokens.Json
                     numItems = 0;
                     foreach (JsonElement j in jsonElement.EnumerateArray())
                     {
+                        if (j.ValueKind != JsonValueKind.Number)
+                        {
+                            t = default;
+                            return false;
+                        }
+
                         if (j.TryGetInt64(out long l))
                             items[numItems++] = l;
                         else if (long.TryParse(j.GetRawText(), out long value))
