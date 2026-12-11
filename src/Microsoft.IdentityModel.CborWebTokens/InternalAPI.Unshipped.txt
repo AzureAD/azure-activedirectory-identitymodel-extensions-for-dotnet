@@ -1,0 +1,21 @@
+#nullable enable
+Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping
+const Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping.UnknownClaimPrefix = "cwt_claim_" -> string!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Message.get -> System.Security.Cryptography.Cose.CoseSign1Message!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.GetClaims(string! issuer) -> System.Collections.Generic.IEnumerable<System.Security.Claims.Claim!>!
+static Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Read(string! encodedToken) -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken!
+static Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping.GetClaimName(long label, out bool isKnown) -> string!
+static Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping.IsProtectedExtensionClaimName(string! name) -> bool
+Microsoft.IdentityModel.CborWebTokens.CwtTokenHandler.TelemetryClient -> Microsoft.IdentityModel.Telemetry.ITelemetryClient!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.GetSecondarySignatureProof() -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof!
+static Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.CreateSignatureInput(System.ReadOnlySpan<byte> protectedHeaders, System.ReadOnlySpan<byte> payload) -> byte[]!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof
+static readonly Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.Absent -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.SecondarySignatureProof(string! algorithm, string! keyId, byte[]! signature, byte[]! signingInput) -> void
+static Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.Invalid(string! error) -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.IsPresent.get -> bool
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.Error.get -> string?
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.Algorithm.get -> string!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.KeyId.get -> string!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.Signature.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.SigningInput.get -> System.ReadOnlyMemory<byte>
