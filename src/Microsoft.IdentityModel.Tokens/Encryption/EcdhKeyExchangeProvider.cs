@@ -34,6 +34,11 @@ namespace Microsoft.IdentityModel.Tokens
         /// <param name="alg">alg header parameter value.</param>
         /// <param name="enc">enc header parameter value.</param>
         /// </summary>
+        /// <remarks>
+        /// Named curves with resolved identifiers are checked during construction. Other curve representations
+        /// are validated by the platform when <see cref="GenerateKdf"/> performs key agreement.
+        /// </remarks>
+        /// <exception cref="ArgumentException">The keys have different resolved named-curve identifiers.</exception>
         public EcdhKeyExchangeProvider(SecurityKey privateKey, SecurityKey publicKey, string alg, string enc)
         {
             if (privateKey == null)
@@ -155,20 +160,48 @@ namespace Microsoft.IdentityModel.Tokens
                 throw LogHelper.LogExceptionMessage(new NotSupportedException(LogHelper.FormatInvariant(LogMessages.IDX10715, LogHelper.MarkAsNonPII(enc))));
         }
 
+        // Lightweight pre-check; the platform validates curve compatibility during key agreement.
         private void ValidateCurves(string privateKeyArgName, string publicKeyArgName)
         {
-            if (_ecParamsPrivate.Curve.Equals(_ecParamsPublic.Curve))
+            string privateCurveOid = GetNamedCurveOid(_ecParamsPrivate.Curve);
+            string publicCurveOid = GetNamedCurveOid(_ecParamsPublic.Curve);
+
+            if (!string.IsNullOrEmpty(privateCurveOid)
+                && !string.IsNullOrEmpty(publicCurveOid)
+                && !string.Equals(privateCurveOid, publicCurveOid, StringComparison.Ordinal))
             {
-                throw LogHelper.LogArgumentException<ArgumentException>(
-                    privateKeyArgName,
+                throw LogHelper.LogExceptionMessage(new ArgumentException(
                     LogHelper.FormatInvariant(
                         LogMessages.IDX11000,
                         LogHelper.MarkAsNonPII(privateKeyArgName),
-                        LogHelper.MarkAsNonPII(_ecParamsPrivate.Curve.ToString()),
+                        LogHelper.MarkAsNonPII(privateCurveOid),
                         LogHelper.MarkAsNonPII(publicKeyArgName),
-                        LogHelper.MarkAsNonPII(_ecParamsPublic.Curve.ToString()))
-                    );
+                        LogHelper.MarkAsNonPII(publicCurveOid)),
+                    privateKeyArgName));
             }
+        }
+
+        private static string GetNamedCurveOid(ECCurve curve)
+        {
+            if (!curve.IsNamed)
+                return null;
+
+            if (!string.IsNullOrEmpty(curve.Oid?.Value))
+                return curve.Oid.Value;
+
+            string friendlyName = curve.Oid?.FriendlyName;
+            if (string.IsNullOrEmpty(friendlyName))
+                return null;
+
+            // .NET Framework exports these curves by name without resolving their numeric OIDs.
+            if (string.Equals(friendlyName, nameof(ECCurve.NamedCurves.nistP256), StringComparison.OrdinalIgnoreCase))
+                return "1.2.840.10045.3.1.7";
+            if (string.Equals(friendlyName, nameof(ECCurve.NamedCurves.nistP384), StringComparison.OrdinalIgnoreCase))
+                return "1.3.132.0.34";
+            if (string.Equals(friendlyName, nameof(ECCurve.NamedCurves.nistP521), StringComparison.OrdinalIgnoreCase))
+                return "1.3.132.0.35";
+
+            return null;
         }
 
         private static ECParameters GetECParametersFromKey(SecurityKey key, bool isPrivate, string nameOfKey)
