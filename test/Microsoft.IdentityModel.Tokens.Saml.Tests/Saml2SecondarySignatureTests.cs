@@ -177,6 +177,42 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
         }
 
         [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task OneTimeUse_ResultBased_ReplayEnforcedAfterSecondarySignature(bool validateSecondary)
+        {
+            // Arrange
+            using var fixture = new Fixture();
+            var assertion = (Saml2SecurityToken)fixture.Handler.CreateToken(fixture.Descriptor);
+            assertion.Assertion.Conditions.OneTimeUse = true;
+            string token = fixture.Handler.WriteToken(assertion);
+            string replayKey = $"Saml2OneTimeUse:{Issuer}:{assertion.Assertion.Id.Value}";
+            var cache = new ReplayCache();
+            var parameters = fixture.ResultParameters(validateSecondary ? fixture.Policy(true) : null);
+            parameters.TokenReplayCache = cache;
+            var handler = (IResultBasedValidation)fixture.Handler;
+
+            // Act / Assert
+            if (validateSecondary)
+            {
+                fixture.Configuration.SigningKeys.Clear();
+                var invalid = await handler.ValidateTokenAsync(token, parameters, new CallContext());
+                Assert.False(invalid.Succeeded);
+                Assert.IsType<SignatureValidationError>(invalid.Error);
+                Assert.False(cache.TryFind(replayKey));
+                fixture.Configuration.SigningKeys.Add(fixture.SecondaryKey);
+            }
+
+            var first = await handler.ValidateTokenAsync(token, parameters, new CallContext());
+            Assert.True(first.Succeeded, first.Succeeded ? null : first.Error.Message);
+            Assert.True(cache.TryFind(replayKey));
+
+            var second = await handler.ValidateTokenAsync(token, parameters, new CallContext());
+            Assert.False(second.Succeeded);
+            Assert.IsType<SecurityTokenReplayDetectedException>(second.Error.GetException());
+        }
+
+        [Theory]
         [InlineData(false, false)]
         [InlineData(false, true)]
         [InlineData(true, false)]
