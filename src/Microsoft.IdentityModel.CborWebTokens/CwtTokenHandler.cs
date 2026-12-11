@@ -3,7 +3,6 @@
 
 using System;
 using System.Formats.Cbor;
-using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Microsoft.IdentityModel.Logging;
@@ -177,20 +176,9 @@ public sealed class CwtTokenHandler : TokenHandler
         }
     }
 
-    // ExportParameters costs about as much as an ECDSA verification, so remember each confirmed P-256 key.
-    // Only matches are cached; the weak table releases entries with the key.
-    private static readonly ConditionalWeakTable<ECDsa, object> s_p256Keys = new();
-    private static readonly object s_p256Marker = new();
-
-    private static bool IsP256(ECDsa ecdsa)
-    {
-        if (s_p256Keys.TryGetValue(ecdsa, out _))
-            return true;
-        if (ecdsa.ExportParameters(false).Curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value)
-            return false;
-        s_p256Keys.AddOrUpdate(ecdsa, s_p256Marker);
-        return true;
-    }
+    // Check on every call: ImportParameters or GenerateKey can replace the curve of the same ECDsa object.
+    private static bool IsP256(ECDsa ecdsa) =>
+        ecdsa.ExportParameters(false).Curve.Oid.Value == ECCurve.NamedCurves.nistP256.Oid.Value;
 
     internal ITelemetryClient TelemetryClient = new TelemetryClient();
 
