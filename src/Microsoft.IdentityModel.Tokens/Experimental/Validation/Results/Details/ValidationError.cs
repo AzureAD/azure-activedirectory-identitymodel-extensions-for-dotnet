@@ -99,6 +99,12 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
         /// </summary>
         public ValidationFailureType FailureType { get; }
 
+        // A new metadata snapshot cannot repair fixed proof or policy failures.
+        internal bool IsConfigurationIndependent { get; set; }
+
+        // Secondary failures must not use the primary key ID to select recovery snapshots.
+        internal string? ConfigurationRecoveryKeyId { get; set; }
+
         /// <summary>
         /// Gets the inner exception that occurred.
         /// </summary>
@@ -138,6 +144,8 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
         /// <param name="lineNumber">The line number from which this method is called. CAptured automatically by default.</param>
         /// <param name="skipFrames">The number of stack frames to skip when capturing. Used to avoid capturing this method and get the caller instead.</param>
         /// <returns>The updated object.</returns>
+        // Inlining would remove a frame and make skipFrames capture the wrong caller.
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public ValidationError AddCurrentStackFrame([CallerFilePath] string filePath = "", [CallerLineNumber] int lineNumber = 0, int skipFrames = 1)
         {
             // We add 1 to the skipped frames to skip the current method
@@ -154,6 +162,8 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
         /// <param name="skipFrames">The number of stack frames to skip when capturing. Used to avoid capturing this method and get the caller instead.</param>
         /// <returns>The captured stack frame.</returns>
         /// <remarks>If this is called from a helper method, consider adding an extra skip frame to avoid capturing the helper instead.</remarks>
+        // Inlining would remove a frame and make skipFrames capture the wrong caller.
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static StackFrame GetCurrentStackFrame(
             [CallerFilePath] string filePath = "", [CallerLineNumber] int lineNumber = 0, int skipFrames = 1)
         {
