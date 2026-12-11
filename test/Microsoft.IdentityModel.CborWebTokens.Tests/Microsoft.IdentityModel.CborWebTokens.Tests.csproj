@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\build\commonTest.props" />
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Microsoft.IdentityModel.CborWebTokens.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Microsoft.IdentityModel.CborWebTokens\Microsoft.IdentityModel.CborWebTokens.csproj" />
+  </ItemGroup>
+</Project>

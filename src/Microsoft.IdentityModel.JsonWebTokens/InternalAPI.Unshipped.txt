@@ -1,0 +1,4 @@
+const Microsoft.IdentityModel.JsonWebTokens.LogMessages.IDX14350 = "IDX14350: Secondary signing requires primary signing credentials, a secondary key ID and a signing algorithm." -> string
+const Microsoft.IdentityModel.JsonWebTokens.LogMessages.IDX14351 = "IDX14351: Secondary signature claims are reserved when secondary signing is enabled." -> string
+const Microsoft.IdentityModel.JsonWebTokens.LogMessages.IDX14352 = "IDX14352: Secondary signature validation failed: {0}" -> string
+const Microsoft.IdentityModel.JsonWebTokens.LogMessages.IDX14353 = "IDX14353: The secondary signature destination was too small." -> string

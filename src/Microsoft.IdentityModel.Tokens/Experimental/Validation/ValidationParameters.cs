@@ -91,6 +91,8 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
             RoleClaimType = other.RoleClaimType;
             RoleClaimTypeRetriever = other.RoleClaimTypeRetriever;
             SaveSigninToken = other.SaveSigninToken;
+            SecondarySignatureValidationParameters = other.SecondarySignatureValidationParameters is null
+                ? null : new SecondarySignatureValidationParameters(other.SecondarySignatureValidationParameters);
             _signatureValidator = other.SignatureValidator;
             TimeProvider = other.TimeProvider;
             TryAllDecryptionKeys = other.TryAllDecryptionKeys;
@@ -118,6 +120,13 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
         /// Gets or sets <see cref="ValidationParameters"/>.
         /// </summary>
         public ValidationParameters? ActorValidationParameters { get; set; }
+
+        /// <summary>
+        /// Gets or sets secondary signature validation settings for the JWT and SAML2 proofs of concept.
+        /// Defaults to null, which ignores secondary signature metadata.
+        /// When set, present secondary metadata is rejected if trusted keys and algorithms are not configured.
+        /// </summary>
+        public SecondarySignatureValidationParameters? SecondarySignatureValidationParameters { get; set; }
 
         /// <summary>
         /// Allows overriding the delegate used to validate the cryptographic algorithm used.

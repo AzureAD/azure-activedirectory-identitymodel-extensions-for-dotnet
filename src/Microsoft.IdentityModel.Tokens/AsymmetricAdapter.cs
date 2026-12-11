@@ -370,6 +370,16 @@ namespace Microsoft.IdentityModel.Tokens
             }
             else if (x509SecurityKey.PublicKey is ECDsa ecDsa)
             {
+                if (requirePrivateKey)
+                {
+                    if (x509SecurityKey.PrivateKey is not ECDsa privateKey)
+                        throw LogHelper.LogExceptionMessage(
+                            new InvalidOperationException(
+                                LogHelper.FormatInvariant(LogMessages.IDX10638, LogHelper.MarkAsNonPII(x509SecurityKey.KeyId))));
+
+                    ecDsa = privateKey;
+                }
+
                 InitializeUsingEcdsaSecurityKey(new ECDsaSecurityKey(ecDsa));
             }
             else
