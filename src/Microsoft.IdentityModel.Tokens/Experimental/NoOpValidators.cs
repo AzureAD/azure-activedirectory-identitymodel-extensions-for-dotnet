@@ -39,6 +39,7 @@ internal sealed class NoOpIssuerValidator : IIssuerValidator
         string issuer,
         SecurityToken securityToken,
         ValidationParameters validationParameters,
+        BaseConfiguration? configuration,
         CallContext callContext,
         CancellationToken cancellationToken)
     {
