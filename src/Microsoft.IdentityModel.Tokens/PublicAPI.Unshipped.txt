@@ -1,4 +1,29 @@
 #nullable enable
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidator
+virtual Microsoft.IdentityModel.Tokens.SecondarySignatureValidator.Invoke(Microsoft.IdentityModel.Tokens.SecurityToken! token, Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters! validationParameters, Microsoft.IdentityModel.Tokens.BaseConfiguration? configuration, Microsoft.IdentityModel.Tokens.CallContext? callContext) -> Microsoft.IdentityModel.Tokens.SecurityKey!
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.SignatureValidator.get -> Microsoft.IdentityModel.Tokens.SecondarySignatureValidator?
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.SignatureValidator.set -> void
+Microsoft.IdentityModel.Tokens.SecurityToken.SecondarySigningKey.get -> Microsoft.IdentityModel.Tokens.SecurityKey?
+Microsoft.IdentityModel.Tokens.TokenValidationResult.SecondarySigningKey.get -> Microsoft.IdentityModel.Tokens.SecurityKey?
+Microsoft.IdentityModel.Tokens.Experimental.ValidatedToken.ValidatedSecondarySignatureKey.get -> Microsoft.IdentityModel.Tokens.SecurityKey?
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters
+~Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.AlgorithmValidator.get -> System.Func<string, Microsoft.IdentityModel.Tokens.SecurityKey, Microsoft.IdentityModel.Tokens.SecurityToken, bool>
+~Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.AlgorithmValidator.set -> void
+~Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.SigningKeyValidator.get -> System.Func<Microsoft.IdentityModel.Tokens.SecurityKey, Microsoft.IdentityModel.Tokens.SecurityToken, bool>
+~Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.SigningKeyValidator.set -> void
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.ValidateCertificateLifetime.get -> bool
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.ValidateCertificateLifetime.set -> void
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.SecondarySignatureValidationParameters() -> void
+~Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.SecondarySignatureValidationParameters(Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters other) -> void
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.RequireSignature.get -> bool
+Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.RequireSignature.set -> void
+~Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters.ValidAlgorithms.get -> System.Collections.Generic.IList<string>
+~Microsoft.IdentityModel.Tokens.SecurityTokenDescriptor.SecondarySigningCredentials.get -> Microsoft.IdentityModel.Tokens.SigningCredentials
+~Microsoft.IdentityModel.Tokens.SecurityTokenDescriptor.SecondarySigningCredentials.set -> void
+~Microsoft.IdentityModel.Tokens.TokenValidationParameters.SecondarySignatureValidationParameters.get -> Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters
+~Microsoft.IdentityModel.Tokens.TokenValidationParameters.SecondarySignatureValidationParameters.set -> void
+Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.SecondarySignatureValidationParameters.get -> Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters?
+Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.SecondarySignatureValidationParameters.set -> void
 const Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.DefaultAuthenticationType = "AuthenticationTypes.Federation" -> string!
 const Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.DefaultMaximumTokenSizeInBytes = 256000 -> int
 Microsoft.IdentityModel.Telemetry.CryptoTelemetry
@@ -367,3 +392,7 @@ Microsoft.IdentityModel.Tokens.CryptoProviderFactory.CacheCustomProviders.get ->
 Microsoft.IdentityModel.Tokens.CryptoProviderFactory.CacheCustomProviders.set -> void
 Microsoft.IdentityModel.Tokens.TokenValidationParameters.IgnoreCaseWhenValidatingAudience.get -> bool
 Microsoft.IdentityModel.Tokens.TokenValidationParameters.IgnoreCaseWhenValidatingAudience.set -> void
+Microsoft.IdentityModel.Tokens.IssuerValidatorAsync
+Microsoft.IdentityModel.Tokens.TokenValidationParameters.IssuerValidatorAsync.get -> Microsoft.IdentityModel.Tokens.IssuerValidatorAsync
+Microsoft.IdentityModel.Tokens.TokenValidationParameters.IssuerValidatorAsync.set -> void
+virtual Microsoft.IdentityModel.Tokens.IssuerValidatorAsync.Invoke(string issuer, Microsoft.IdentityModel.Tokens.SecurityToken securityToken, Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters) -> System.Threading.Tasks.ValueTask<string>

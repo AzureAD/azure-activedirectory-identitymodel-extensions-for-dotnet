@@ -119,7 +119,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 return result;
             }
 
-            if (TokenUtilities.IsRecoverableFailureType(result.Error!.FailureType, (currentConfiguration != null && currentConfiguration.TokenDecryptionKeys.Count > 0)))
+            if (TokenUtilities.IsRecoverableValidationError(result.Error!, (currentConfiguration != null && currentConfiguration.TokenDecryptionKeys.Count > 0)))
             {
                 // If we were still unable to validate, attempt to refresh the configuration and validate using it
                 // but ONLY if the currentConfiguration is not null. We want to avoid refreshing the configuration on
@@ -147,18 +147,22 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     }
                 }
 
-                if (validationParameters.ConfigurationManager.UseLastKnownGoodConfiguration)
+                if (validationParameters.ConfigurationManager.UseLastKnownGoodConfiguration
+                    && TokenUtilities.IsRecoverableValidationError(result.Error!, (currentConfiguration != null && currentConfiguration.TokenDecryptionKeys.Count > 0)))
                 {
                     validationParameters.RefreshBeforeValidation = false;
                     validationParameters.ValidateWithLKG = true;
                     ValidationFailureType failureType = result.Error!.FailureType;
+                    string? secondaryKeyId = result.Error.ConfigurationRecoveryKeyId;
 
                     BaseConfiguration[] validConfigurations = validationParameters.ConfigurationManager.GetValidLkgConfigurations();
                     for (int i = 0; i < validConfigurations.Length; i++)
                     {
                         BaseConfiguration lkgConfiguration = validConfigurations[i];
-                        if (TokenUtilities.IsRecoverableConfigurationAndExceptionType(
-                            jsonWebToken.Kid, currentConfiguration, lkgConfiguration, failureType))
+                        if (secondaryKeyId is not null
+                            ? TokenUtilities.IsRecoverableSecondarySignatureConfiguration(secondaryKeyId, currentConfiguration, lkgConfiguration)
+                            : TokenUtilities.IsRecoverableConfigurationAndExceptionType(
+                                jsonWebToken.Kid, currentConfiguration, lkgConfiguration, failureType))
                         {
                             result = jsonWebToken.IsEncrypted ?
                                 await ValidateJWEAsync(jsonWebToken, validationParameters, lkgConfiguration, callContext, cancellationToken).ConfigureAwait(false) :
@@ -166,6 +170,9 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
                             if (result.Succeeded)
                                 return result;
+
+                            if (result.Error!.IsConfigurationIndependent)
+                                break;
                         }
                     }
                 }
@@ -182,6 +189,9 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             CallContext callContext,
             CancellationToken cancellationToken)
         {
+            if (jwtToken.InnerToken is not null)
+                jwtToken.InnerToken.SecondarySigningKey = null;
+
             ValidationResult<string, ValidationError> decryptionResult = DecryptToken(
                 jwtToken, validationParameters, configuration, callContext);
             if (!decryptionResult.Succeeded)
@@ -220,6 +230,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             CallContext callContext,
             CancellationToken cancellationToken)
         {
+            jsonWebToken.SecondarySigningKey = null;
             DateTime? expires = jsonWebToken.HasPayloadClaim(JwtRegisteredClaimNames.Exp) ? jsonWebToken.ValidTo : null;
             DateTime? notBefore = jsonWebToken.HasPayloadClaim(JwtRegisteredClaimNames.Nbf) ? jsonWebToken.ValidFrom : null;
 
@@ -259,15 +270,19 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             if (!issuerResult.Succeeded)
                 return issuerResult.Error!.AddCurrentStackFrame();
 
-            ValidationResult<DateTime?, ValidationError>? tokenReplayResult =
-                Validators.ValidateTokenReplayInternal(
-                    expires,
-                    jsonWebToken.EncodedToken,
-                    validationParameters,
-                    callContext);
+            // Preserve primary-only ordering, but do not consume a token while secondary validation is pending.
+            if (validationParameters.SecondarySignatureValidationParameters is null)
+            {
+                ValidationResult<DateTime?, ValidationError> tokenReplayResult =
+                    Validators.ValidateTokenReplayInternal(
+                        expires,
+                        jsonWebToken.EncodedToken,
+                        validationParameters,
+                        callContext);
 
-            if (!tokenReplayResult.Value.Succeeded)
-                return tokenReplayResult.Value.Error!.AddCurrentStackFrame();
+                if (!tokenReplayResult.Succeeded)
+                    return tokenReplayResult.Error!.AddCurrentStackFrame();
+            }
 
             ValidationResult<ValidatedTokenType, ValidationError> tokenTypeResult =
                 Validators.ValidateTokenTypeInternal(
@@ -299,6 +314,20 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
             if (!signatureResult.Succeeded)
                 return signatureResult.Error!.AddCurrentStackFrame();
+
+            SecurityKey? secondarySigningKey = null;
+            if (validationParameters.SecondarySignatureValidationParameters is { } secondaryParameters)
+            {
+                SecondarySignatureResult secondaryResult = ValidateSecondarySignature(
+                    jsonWebToken,
+                    secondaryParameters,
+                    validationParameters.CryptoProviderFactory,
+                    validationParameters.TimeProvider, validationParameters.ClockSkew, configuration, callContext);
+                if (secondaryResult.Error is not null)
+                    return secondaryResult.Error.AddCurrentStackFrame();
+
+                secondarySigningKey = secondaryResult.Key;
+            }
 
             ValidationResult<ValidatedSignatureKey, ValidationError> signatureKeyResult =
                 Validators.ValidateSignatureKeyInternal(
@@ -336,6 +365,19 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     return actorResult.Value.Error!.AddCurrentStackFrame();
             }
 
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+            {
+                ValidationResult<DateTime?, ValidationError> tokenReplayResult =
+                    Validators.ValidateTokenReplayInternal(
+                        expires,
+                        jsonWebToken.EncodedToken,
+                        validationParameters,
+                        callContext);
+
+                if (!tokenReplayResult.Succeeded)
+                    return tokenReplayResult.Error!.AddCurrentStackFrame();
+            }
+
             return new ValidatedToken(jsonWebToken, this, validationParameters)
             {
                 ValidatedLifetime = lifetimeResult.Result,
@@ -344,7 +386,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 ValidatedIssuer = issuerResult.Result,
                 ActorValidationResult = actorResult?.Result,
                 ValidatedTokenType = tokenTypeResult.Result,
-                ValidatedSignatureKey = signatureResult.Result
+                ValidatedSignatureKey = signatureResult.Result,
+                ValidatedSecondarySignatureKey = secondarySigningKey
             };
         }
 
