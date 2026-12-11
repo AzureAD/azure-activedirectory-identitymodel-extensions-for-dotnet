@@ -106,8 +106,13 @@ namespace Microsoft.IdentityModel.Tokens
             ValidationParameters validationParameters,
             CallContext callContext)
 #pragma warning restore CA1801 // Review unused parameters
+            => ValidateSignatureKey(securityKey, validationParameters.TimeProvider.GetUtcNow().UtcDateTime, validationParameters.ClockSkew);
+
+        internal static ValidationResult<ValidatedSignatureKey, ValidationError> ValidateSignatureKey(
+            SecurityKey securityKey,
+            DateTime utcNow,
+            TimeSpan clockSkew)
         {
-            DateTime utcNow = validationParameters.TimeProvider.GetUtcNow().UtcDateTime;
             DateTime? notBeforeUtc = null;
             DateTime? notAfterUtc = null;
             X509SecurityKey? x509SecurityKey = securityKey as X509SecurityKey;
@@ -117,7 +122,7 @@ namespace Microsoft.IdentityModel.Tokens
                 notBeforeUtc = cert.NotBefore.ToUniversalTime();
                 notAfterUtc = cert.NotAfter.ToUniversalTime();
 
-                if (notBeforeUtc > DateTimeUtil.Add(utcNow, validationParameters.ClockSkew))
+                if (notBeforeUtc > DateTimeUtil.Add(utcNow, clockSkew))
                     return new SignatureKeyValidationError(
                         new MessageDetail(
                             LogMessages.IDX10248,
@@ -127,7 +132,7 @@ namespace Microsoft.IdentityModel.Tokens
                         ValidationError.GetCurrentStackFrame(),
                         securityKey);
 
-                if (notAfterUtc < DateTimeUtil.Add(utcNow, validationParameters.ClockSkew.Negate()))
+                if (notAfterUtc < DateTimeUtil.Add(utcNow, clockSkew.Negate()))
                     return new SignatureKeyValidationError(
                         new MessageDetail(
                             LogMessages.IDX10249,
