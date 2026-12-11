@@ -3,11 +3,16 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Security.Claims;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xml;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.WsFederation;
 using Microsoft.IdentityModel.TestUtils;
+using Microsoft.IdentityModel.Tokens.Experimental;
 using Microsoft.IdentityModel.Tokens.Saml.Tests;
 using Microsoft.IdentityModel.Xml;
 using Xunit;
@@ -27,6 +32,77 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
         {
             var samlSecurityTokenHandler = new Saml2SecurityTokenHandler();
             Assert.True(samlSecurityTokenHandler.MaximumTokenSizeInBytes == TokenValidationParameters.DefaultMaximumTokenSizeInBytes, "MaximumTokenSizeInBytes");
+        }
+
+        [Fact]
+        public void ValidateToken_XmlReaderWrapsCanonicalizationFailure()
+        {
+            var handler = new RecordedAssertionHandler(CreateTokenWithInvalidRecordedXml());
+            using var reader = XmlReader.Create(new StringReader("<Assertion />"));
+            var validationParameters = new TokenValidationParameters();
+
+            var exception = Assert.Throws<Saml2SecurityTokenReadException>(
+                () => handler.ValidateToken(reader, validationParameters, out _));
+
+            Assert.IsType<ArgumentException>(exception.InnerException);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ValidateTokenAsync_ReturnsCanonicalizationFailure(bool validateSecondarySignature)
+        {
+            var handler = new Saml2SecurityTokenHandler();
+            var token = CreateTokenWithInvalidRecordedXml();
+            token.Assertion.Conditions = new Saml2Conditions { NotOnOrAfter = DateTime.UtcNow.AddHours(1) };
+            token.Assertion.Conditions.AudienceRestrictions.Add(new Saml2AudienceRestriction("audience"));
+            var validationParameters = new ValidationParameters
+            {
+                ValidAudiences = { "audience" },
+                ValidIssuers = { token.Issuer },
+                SecondarySignatureValidationParameters = validateSecondarySignature ? new SecondarySignatureValidationParameters() : null
+            };
+
+            var result = await handler.ValidateTokenAsync(token, validationParameters, new CallContext(), CancellationToken.None);
+
+            Assert.False(result.Succeeded);
+            Assert.Same(ValidationFailureType.TokenReadingFailed, result.Error.FailureType);
+            var exception = Assert.IsType<Saml2SecurityTokenReadException>(result.Error.InnerException);
+            Assert.IsType<ArgumentException>(exception.InnerException);
+        }
+
+        [Fact]
+        public async Task ValidateTokenAsync_ValidatesAlgorithmBeforeCanonicalizationForSecondarySignature()
+        {
+            var handler = new Saml2SecurityTokenHandler();
+            var token = CreateTokenWithInvalidRecordedXml();
+            token.Assertion.Conditions = new Saml2Conditions { NotOnOrAfter = DateTime.UtcNow.AddHours(1) };
+            token.Assertion.Conditions.AudienceRestrictions.Add(new Saml2AudienceRestriction("audience"));
+            var validationParameters = new ValidationParameters
+            {
+                ValidAudiences = { "audience" },
+                ValidIssuers = { token.Issuer },
+                ValidAlgorithms = { SecurityAlgorithms.RsaSha256 },
+                SecondarySignatureValidationParameters = new SecondarySignatureValidationParameters()
+            };
+
+            var result = await handler.ValidateTokenAsync(token, validationParameters, new CallContext(), CancellationToken.None);
+
+            Assert.False(result.Succeeded);
+            Assert.Same(AlgorithmValidationFailure.ValidationFailed, result.Error.FailureType);
+        }
+
+        private static Saml2SecurityToken CreateTokenWithInvalidRecordedXml()
+        {
+            return new Saml2SecurityToken(new Saml2Assertion(new Saml2NameIdentifier("issuer"))
+            {
+                XmlTokenStream = new XmlTokenStream()
+            });
+        }
+
+        private sealed class RecordedAssertionHandler(Saml2SecurityToken token) : Saml2SecurityTokenHandler
+        {
+            public override Saml2SecurityToken ReadSaml2Token(XmlReader reader) => token;
         }
 
         [Fact]

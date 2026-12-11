@@ -1,3 +1,4 @@
+const Microsoft.IdentityModel.Tokens.Saml2.LogMessages.IDX13004 = "IDX13004: Unable to canonicalize the recorded SAML2 assertion XML." -> string
 const Microsoft.IdentityModel.Tokens.Saml2.LogMessages.IDX13960 = "IDX13960: SAML2 secondary signature is missing, malformed, untrusted, or invalid for the assertion-only nested v1 profile." -> string
 const Microsoft.IdentityModel.Tokens.Saml2.Saml2SecondarySignature.Namespace = "urn:Microsoft:identity:saml:secondary-signature:v1" -> string
 const Microsoft.IdentityModel.Tokens.Saml2.Saml2SecondarySignature.Profile = "urn:Microsoft:identity:saml:secondary-signature:assertion-nested-sha512-exc-c14n:v1" -> string
