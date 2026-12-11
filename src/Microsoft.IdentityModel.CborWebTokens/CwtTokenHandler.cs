@@ -3,6 +3,7 @@
 
 using System;
 using System.Formats.Cbor;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Microsoft.IdentityModel.Logging;
@@ -17,6 +18,11 @@ namespace Microsoft.IdentityModel.CborWebTokens;
 /// Requires canonical base64url transport, configured public keys and fixed
 /// issuer/audience trust. Metadata refresh, JOSE hooks, encryption and token creation
 /// are not supported. This is not a complete RFC 8392 implementation.
+/// Signing keys must be immutable after first use: rotate by supplying a new key object, not by
+/// replacing the key material of an existing <see cref="System.Security.Cryptography.ECDsa"/>,
+/// RSA or ML-DSA object (for example with <c>ImportParameters</c> or <c>GenerateKey</c>).
+/// The handler remembers which <see cref="System.Security.Cryptography.ECDsa"/> objects it has
+/// confirmed as P-256 and does not check their curve again.
 /// </remarks>
 public sealed class CwtTokenHandler : TokenHandler
 {
@@ -176,9 +182,22 @@ public sealed class CwtTokenHandler : TokenHandler
         }
     }
 
-    // Check on every call: ImportParameters or GenerateKey can replace the curve of the same ECDsa object.
-    private static bool IsP256(ECDsa ecdsa) =>
-        ecdsa.ExportParameters(false).Curve.Oid.Value == ECCurve.NamedCurves.nistP256.Oid.Value;
+    // ExportParameters costs about as much as an ECDSA verification, so remember each confirmed P-256 key.
+    // Only matches are cached; the weak table releases entries with the key.
+    // Key-lifetime contract (see class remarks): key material must not change in place after first use,
+    // as the factory's signature-provider cache (keyed on SecurityKey.InternalId) also assumes.
+    private static readonly ConditionalWeakTable<ECDsa, object> s_p256Keys = new();
+    private static readonly object s_p256Marker = new();
+
+    private static bool IsP256(ECDsa ecdsa)
+    {
+        if (s_p256Keys.TryGetValue(ecdsa, out _))
+            return true;
+        if (ecdsa.ExportParameters(false).Curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value)
+            return false;
+        s_p256Keys.AddOrUpdate(ecdsa, s_p256Marker);
+        return true;
+    }
 
     internal ITelemetryClient TelemetryClient = new TelemetryClient();
 

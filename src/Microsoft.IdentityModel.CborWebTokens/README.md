@@ -82,7 +82,11 @@ The retained COSE ES256 (-7) profile is deprecated by RFC 9864 in favor of ESP25
 Use `CwtTokenHandler.ReadCwtToken` only to inspect unvalidated data. Authenticate
 with `ValidateTokenAsync` and check `IsValid` before using its identity. Configure
 issuer, audience, allowed algorithms, lifetime, signing-key validation and public
-keys. The caller owns key lifetimes. Metadata discovery/refresh, JWT-specific
+keys. The caller owns key lifetimes, and signing keys must be immutable after first use.
+To rotate a key, supply a new key object. Do not replace the key material of an existing
+`ECDsa`, `RSA` or `MLDsa` object (for example with `ImportParameters` or `GenerateKey`):
+the handler remembers each `ECDsa` object it confirmed as P-256, and the signature-provider
+cache is keyed on a thumbprint computed on first use. Metadata discovery/refresh, JWT-specific
 hooks (including `TransformBeforeSignatureValidation`), encrypted/MACed CWTs and
 token creation are unsupported and fail explicitly.
 Audiences use exact, case-sensitive matching (RFC 8392 / RFC 7519 StringOrURI):
