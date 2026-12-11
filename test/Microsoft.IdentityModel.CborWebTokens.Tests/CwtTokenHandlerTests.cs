@@ -915,6 +915,27 @@ public class CwtTokenHandlerTests
         Assert.NotNull(result.ClaimsIdentity.FindFirst("xms_sig2"));
     }
 
+    [Fact]
+    public async Task Es256_RejectsOther256BitCurveAfterP256KeyIsCached()
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var handler = new CwtTokenHandler();
+        var encoded = issuer.CreateEstsToken();
+        var warm = await handler.ValidateTokenAsync(encoded, issuer.Parameters);
+        Assert.True(warm.IsValid, warm.Exception?.ToString());
+        using var brainpool = ECDsa.Create(ECCurve.NamedCurves.brainpoolP256r1);
+        var parameters = issuer.Parameters.Clone();
+        parameters.IssuerSigningKey = new ECDsaSecurityKey(brainpool) { KeyId = issuer.Parameters.IssuerSigningKey.KeyId };
+
+        // Act
+        var result = await handler.ValidateTokenAsync(encoded, parameters);
+
+        // Assert
+        Assert.False(result.IsValid);
+        Assert.IsType<SecurityTokenInvalidSignatureException>(result.Exception);
+        Assert.Contains("cannot be verified", result.Exception.Message);
+    }
 
     [Fact]
     public async Task SecondarySignature_AccessorReturnsCopiesThatDoNotAffectValidation()

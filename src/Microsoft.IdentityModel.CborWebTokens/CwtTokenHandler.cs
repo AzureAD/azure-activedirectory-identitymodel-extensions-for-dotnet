@@ -3,6 +3,7 @@
 
 using System;
 using System.Formats.Cbor;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Microsoft.IdentityModel.Logging;
@@ -149,8 +150,7 @@ public sealed class CwtTokenHandler : TokenHandler
     {
         var compatible = token.Algorithm switch
         {
-            SecurityAlgorithms.EcdsaSha256 => key is ECDsaSecurityKey ec && ec.KeySize == 256
-                && ec.ECDsa.ExportParameters(false).Curve.Oid.Value == ECCurve.NamedCurves.nistP256.Oid.Value,
+            SecurityAlgorithms.EcdsaSha256 => key is ECDsaSecurityKey ec && ec.KeySize == 256 && IsP256(ec.ECDsa),
             SecurityAlgorithms.RsaSsaPssSha256 => key is RsaSecurityKey rsa && rsa.KeySize is 2048 or 3072,
             SecurityAlgorithms.MlDsa65 => key is MlDsaSecurityKey mlDsa && mlDsa.MLDsa.Algorithm == MLDsaAlgorithm.MLDsa65,
             _ => false,
@@ -163,7 +163,8 @@ public sealed class CwtTokenHandler : TokenHandler
         // Preserve the original protected headers and payload, not a reconstruction of claims.
         var signatureInput = CwtSecurityToken.CreateSignatureInput(token.Message.RawProtectedHeaders.Span, token.Message.Content!.Value.Span);
         var factory = parameters.CryptoProviderFactory ?? key.CryptoProviderFactory;
-        var provider = factory.CreateForVerifying(key, token.Algorithm, cacheProvider: false);
+        // As in JsonWebTokenHandler: the factory's CacheSignatureProviders setting decides caching.
+        var provider = factory.CreateForVerifying(key, token.Algorithm);
         try
         {
             if (!provider.Verify(signatureInput, token.Message.Signature.ToArray()))
@@ -174,6 +175,21 @@ public sealed class CwtTokenHandler : TokenHandler
         {
             factory.ReleaseSignatureProvider(provider);
         }
+    }
+
+    // ExportParameters costs about as much as an ECDSA verification, so remember each confirmed P-256 key.
+    // Only matches are cached; the weak table releases entries with the key.
+    private static readonly ConditionalWeakTable<ECDsa, object> s_p256Keys = new();
+    private static readonly object s_p256Marker = new();
+
+    private static bool IsP256(ECDsa ecdsa)
+    {
+        if (s_p256Keys.TryGetValue(ecdsa, out _))
+            return true;
+        if (ecdsa.ExportParameters(false).Curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value)
+            return false;
+        s_p256Keys.AddOrUpdate(ecdsa, s_p256Marker);
+        return true;
     }
 
     internal ITelemetryClient TelemetryClient = new TelemetryClient();
