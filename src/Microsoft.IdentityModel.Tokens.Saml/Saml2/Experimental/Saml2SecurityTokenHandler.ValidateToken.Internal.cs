@@ -130,9 +130,13 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
             if (validationParameters.SecondarySignatureValidationParameters is null)
             {
+                var canonicalStringResult = ReadCanonicalString(samlToken.Assertion!);
+                if (!canonicalStringResult.Succeeded)
+                    return canonicalStringResult.Error!.AddCurrentStackFrame();
+
                 ValidationResult<DateTime?, ValidationError> tokenReplayResult = Validators.ValidateTokenReplayInternal(
                     samlToken.Assertion!.Conditions?.NotOnOrAfter,
-                    samlToken.Assertion!.CanonicalString!,
+                    canonicalStringResult.Result!,
                     validationParameters,
                     callContext);
 
@@ -166,10 +170,14 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 }
             }
 
+            var signatureCanonicalStringResult = ReadCanonicalString(samlToken.Assertion!);
+            if (!signatureCanonicalStringResult.Succeeded)
+                return signatureCanonicalStringResult.Error!.AddCurrentStackFrame();
+
             var signatureResult = SamlTokenUtilities.ValidateSignature(
                 samlToken,
                 samlToken.Assertion.Signature,
-                samlToken.Assertion.CanonicalString,
+                signatureCanonicalStringResult.Result!,
                 validationParameters,
                 configuration,
                 callContext,
@@ -210,9 +218,13 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
             if (validationParameters.SecondarySignatureValidationParameters is not null)
             {
+                var canonicalStringResult = ReadCanonicalString(samlToken.Assertion);
+                if (!canonicalStringResult.Succeeded)
+                    return canonicalStringResult.Error!.AddCurrentStackFrame();
+
                 ValidationResult<DateTime?, ValidationError> tokenReplayResult = Validators.ValidateTokenReplayInternal(
                     samlToken.Assertion.Conditions?.NotOnOrAfter,
-                    samlToken.Assertion.CanonicalString,
+                    canonicalStringResult.Result!,
                     validationParameters,
                     callContext);
 
@@ -229,6 +241,22 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 ValidatedSignatureKey = signatureResult.Result,
                 ValidatedSecondarySignatureKey = secondarySigningKey
             };
+
+            static ValidationResult<string, ValidationError> ReadCanonicalString(Saml2Assertion assertion)
+            {
+                try
+                {
+                    return assertion.CanonicalString;
+                }
+                catch (Saml2SecurityTokenReadException ex)
+                {
+                    return new ValidationError(
+                        new MessageDetail(LogMessages.IDX13004),
+                        ValidationFailureType.TokenReadingFailed,
+                        ValidationError.GetCurrentStackFrame(),
+                        ex);
+                }
+            }
         }
 
 #pragma warning disable CA1801 // Review unused parameters
