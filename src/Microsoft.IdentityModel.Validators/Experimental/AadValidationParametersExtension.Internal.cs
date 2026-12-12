@@ -55,7 +55,7 @@ namespace Microsoft.IdentityModel.Validators
                 if (_originalValidator != null)
                     return _originalValidator.ValidateSignatureKey(securityKey, securityToken, validationParameters, callContext);
 
-                return new ValidatedSignatureKey(DateTime.UtcNow, DateTime.UtcNow, DateTime.UtcNow);
+                return ValidateIssuerSigningKeyCertificate(securityKey, validationParameters);
             }
         }
 
