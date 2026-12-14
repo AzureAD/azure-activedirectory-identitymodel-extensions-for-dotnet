@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>Microsoft.IdentityModel.CborWebTokens</AssemblyName>
     <PackageId>Microsoft.IdentityModel.CborWebTokens</PackageId>
-    <Description>Experimental bounded ES256, PS256 and ML-DSA-65 COSE_Sign1 CWT reading and validation.</Description>
+    <Description>Experimental bounded COSE_Sign1 CWT reading and validation with ECDSA, RSA and ML-DSA signatures.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

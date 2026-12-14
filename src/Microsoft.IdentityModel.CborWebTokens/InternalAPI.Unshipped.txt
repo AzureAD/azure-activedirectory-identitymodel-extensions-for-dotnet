@@ -8,8 +8,6 @@ static Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping.GetClaimName(lo
 static Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping.IsProtectedExtensionClaimName(string! name) -> bool
 Microsoft.IdentityModel.CborWebTokens.CwtTokenHandler.TelemetryClient -> Microsoft.IdentityModel.Telemetry.ITelemetryClient!
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.GetSecondarySignatureProof() -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof!
-Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.TryGetSecondarySignature(out System.ReadOnlyMemory<byte> signingInput, out System.ReadOnlyMemory<byte> signature) -> bool
-static Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.CreateSignatureInput(System.ReadOnlySpan<byte> protectedHeaders, System.ReadOnlySpan<byte> payload) -> byte[]!
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof
 static readonly Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.Absent -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof!
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.SecondarySignatureProof(string! algorithm, string! keyId, byte[]! signature, byte[]! signingInput) -> void
@@ -20,3 +18,27 @@ Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.A
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.KeyId.get -> string!
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.Signature.get -> System.ReadOnlyMemory<byte>
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.SigningInput.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.CoseAlgorithm.get -> int
+Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader
+Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope
+Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.Envelope(System.Security.Cryptography.Cose.CoseSign1Message! message, byte[]! payload, string! algorithm, int coseAlgorithm, string! keyId) -> void
+Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.Message.get -> System.Security.Cryptography.Cose.CoseSign1Message!
+Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.Payload.get -> byte[]!
+Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.Algorithm.get -> string!
+Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.CoseAlgorithm.get -> int
+Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.KeyId.get -> string!
+static Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Read(string! encodedToken) -> Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope!
+static Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.CreateSignatureInput(System.ReadOnlySpan<byte> protectedHeaders, System.ReadOnlySpan<byte> payload) -> byte[]!
+static Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.RequireEnd(System.Formats.Cbor.CborReader! reader) -> void
+const Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.MinimumRsaKeySizeInBits = 2048 -> int
+Microsoft.IdentityModel.CborWebTokens.MicrosoftCwtClaimsProfile
+static Microsoft.IdentityModel.CborWebTokens.MicrosoftCwtClaimsProfile.ReadClaims(byte[]! payload) -> System.Collections.Generic.Dictionary<string!, object!>!
+static Microsoft.IdentityModel.CborWebTokens.MicrosoftCwtClaimsProfile.ReadSecondarySignatureProof(System.ReadOnlyMemory<byte> protectedHeaders, System.ReadOnlyMemory<byte> payload) -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.BinaryAio
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.BinaryAio.BinaryAio(byte[]! bytes, string! text) -> void
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.BinaryAio.Bytes.get -> byte[]!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.BinaryAio.Text.get -> string!
+Microsoft.IdentityModel.CborWebTokens.CwtValidationPolicy.CreateValidationParameters() -> Microsoft.IdentityModel.Tokens.TokenValidationParameters!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.TryGetSecondarySignature(out System.ReadOnlyMemory<byte> signingInput, out System.ReadOnlyMemory<byte> signature) -> bool
+Microsoft.IdentityModel.CborWebTokens.CwtValidationPolicy.SecondarySignatureValidationParameters.get -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters?
+Microsoft.IdentityModel.CborWebTokens.CwtValidationPolicy.SecondarySignatureValidationParameters.set -> void
