@@ -108,7 +108,7 @@ internal static class MicrosoftCwtClaimsProfile
     // Claims maps hold at most 64 entries, so the header is one or two bytes.
     private static byte[] EncodeMapHeader(int count) =>
         count < 24 ? new[] { (byte)(0xA0 | count) } : new[] { (byte)0xB8, (byte)count };
-    internal static Dictionary<string, object> ReadClaims(byte[] payload)
+    internal static Dictionary<string, object> ReadClaims(ReadOnlyMemory<byte> payload)
     {
         var reader = new CborReader(payload, CborConformanceMode.Strict);
         var count = reader.ReadStartMap();
@@ -118,15 +118,17 @@ internal static class MicrosoftCwtClaimsProfile
         }
 
         var claims = new Dictionary<string, object>(StringComparer.Ordinal);
-        var names = new HashSet<string>(StringComparer.Ordinal);
+        var hasExtensionMap = false;
         for (var i = 0; i < count; i++)
         {
             var name = ReadClaimName(reader, out var isUnknownLabel);
             var normalizedName = name switch { "cti" => "jti", "scope" => "scp", _ => name };
-            if (!names.Add(normalizedName))
-                throw new FormatException("Duplicate normalized claim name.");
             if (name == "ext_map")
             {
+                // Other duplicates fail when the claim is added.
+                if (hasExtensionMap)
+                    throw new FormatException("Duplicate normalized claim name.");
+                hasExtensionMap = true;
                 ReadExtensionMap(reader, claims);
                 continue;
             }
@@ -242,8 +244,8 @@ internal static class MicrosoftCwtClaimsProfile
     {
         if (reader.PeekState() == CborReaderState.TextString)
             return reader.ReadTextString();
-        var bytes = reader.ReadByteString();
-        if (bytes.Length != 16)
+        Span<byte> bytes = stackalloc byte[16];
+        if (reader.PeekState() != CborReaderState.ByteString || !reader.TryReadByteString(bytes, out var written) || written != 16)
             throw new FormatException("Binary UUID claims must contain exactly 16 network-order bytes.");
         return new Guid(bytes, bigEndian: true).ToString("D");
     }

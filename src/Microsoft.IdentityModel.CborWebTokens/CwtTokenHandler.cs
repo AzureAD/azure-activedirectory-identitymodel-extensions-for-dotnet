@@ -180,8 +180,8 @@ public sealed class CwtTokenHandler : TokenHandler
         CwtSecurityToken cwt, TokenValidationParameters parameters, TokenValidationParameters callerParameters, string? boundIssuer)
     {
         // Preserve the original protected headers and payload, not a reconstruction of claims.
-        var signatureInput = CoseSign1Reader.CreateSignatureInput(cwt.Message.RawProtectedHeaders.Span, cwt.Message.Content!.Value.Span);
-        var signature = cwt.Message.Signature.ToArray();
+        var signatureInput = CoseSign1Reader.CreateSignatureInput(cwt.ProtectedHeaders.Span, cwt.Payload.Span);
+        var signature = cwt.Signature.ToArray();
         var configurationManager = parameters.ConfigurationManager;
         BaseConfiguration? currentConfiguration = null;
         if (configurationManager is not null)
@@ -346,7 +346,9 @@ public sealed class CwtTokenHandler : TokenHandler
 
         // Record replay state only after every required proof succeeds.
         // Key replay on the signed content, not the envelope: tag 61 is optional and ECDSA signatures are malleable.
-        Validators.ValidateTokenReplay(cwt.Expires, Base64UrlEncoder.Encode(SHA256.HashData(signatureInput)), parameters);
+        // Compute the digest only when a replay validator or cache uses it.
+        if (parameters.TokenReplayValidator is not null || (parameters.ValidateTokenReplay && parameters.TokenReplayCache is not null))
+            Validators.ValidateTokenReplay(cwt.Expires, Base64UrlEncoder.Encode(SHA256.HashData(signatureInput)), parameters);
         // Use the caller's instance: Clone() returns the base type and would drop a CreateClaimsIdentity override.
         var identity = callerParameters.CreateClaimsIdentity(cwt, issuer)
             ?? throw new SecurityTokenValidationException("CreateClaimsIdentity returned null.");

@@ -2,9 +2,10 @@
 // Licensed under the MIT License.
 
 using System;
-using System.Collections.Generic;
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Buffers.Text;
 using System.Formats.Cbor;
-using System.Security.Cryptography.Cose;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Microsoft.IdentityModel.CborWebTokens;
@@ -15,17 +16,21 @@ internal static class CoseSign1Reader
 {
     internal sealed class Envelope
     {
-        internal Envelope(CoseSign1Message message, byte[] payload, string algorithm, int coseAlgorithm, string keyId)
+        internal Envelope(ReadOnlyMemory<byte> protectedHeaders, ReadOnlyMemory<byte> payload, ReadOnlyMemory<byte> signature,
+            string algorithm, int coseAlgorithm, string keyId)
         {
-            Message = message;
+            ProtectedHeaders = protectedHeaders;
             Payload = payload;
+            Signature = signature;
             Algorithm = algorithm;
             CoseAlgorithm = coseAlgorithm;
             KeyId = keyId;
         }
 
-        internal CoseSign1Message Message { get; }
-        internal byte[] Payload { get; }
+        // Slices of the original COSE bytes.
+        internal ReadOnlyMemory<byte> ProtectedHeaders { get; }
+        internal ReadOnlyMemory<byte> Payload { get; }
+        internal ReadOnlyMemory<byte> Signature { get; }
         internal string Algorithm { get; }
         internal int CoseAlgorithm { get; }
         internal string KeyId { get; }
@@ -38,18 +43,11 @@ internal static class CoseSign1Reader
             throw new FormatException("CWT exceeds the experimental size limit.");
         }
 
-        var bytes = Base64UrlEncoder.DecodeBytes(encodedToken);
-        if (!string.Equals(Base64UrlEncoder.Encode(bytes), encodedToken, StringComparison.Ordinal))
-        {
-            throw new FormatException("Expected canonical base64url transport encoding.");
-        }
-
+        var bytes = DecodeCanonicalBase64Url(encodedToken);
         var reader = new CborReader(bytes, CborConformanceMode.Strict);
-        ReadOnlyMemory<byte> coseBytes = bytes;
         var tag = reader.ReadTag();
         if (tag == (CborTag)61)
         {
-            coseBytes = bytes.AsMemory(bytes.Length - reader.BytesRemaining);
             tag = reader.ReadTag();
         }
 
@@ -63,37 +61,120 @@ internal static class CoseSign1Reader
             throw new FormatException("Expected tagged COSE_Sign1 with four elements.");
         }
 
-        var (algorithm, coseAlgorithm, keyId) = ReadProtectedHeaders(reader.ReadByteString());
+        var protectedHeaders = ReadByteStringContent(reader);
+        var (algorithm, coseAlgorithm, keyId) = ReadProtectedHeaders(protectedHeaders);
         if (reader.ReadStartMap() != 0)
         {
             throw new FormatException("Unprotected headers are outside the experimental profile.");
         }
 
         reader.ReadEndMap();
-        var payload = reader.ReadByteString();
-        var signatureLength = reader.ReadByteString().Length;
-        if (!IsValidSignatureLength(algorithm, signatureLength))
+        var payload = ReadByteStringContent(reader);
+        var signature = ReadByteStringContent(reader);
+        if (!IsValidSignatureLength(algorithm, signature.Length))
         {
             throw new FormatException("Signature length does not match the supported CWT signing profile.");
         }
 
         reader.ReadEndArray();
         RequireEnd(reader);
-
-        // Decode the original COSE bytes; reconstructed claims are never the signature input.
-        return new Envelope(CoseMessage.DecodeSign1(coseBytes.Span), payload, algorithm, coseAlgorithm, keyId);
+        return new Envelope(protectedHeaders, payload, signature, algorithm, coseAlgorithm, keyId);
     }
 
+    // Accepts only the unpadded base64url form that re-encodes to the same text.
+    private static byte[] DecodeCanonicalBase64Url(string encodedToken)
+    {
+        var remainder = encodedToken.Length % 4;
+        if (remainder == 1)
+            throw new FormatException("Expected canonical base64url transport encoding.");
+
+        var bytes = new byte[encodedToken.Length / 4 * 3 + (remainder == 0 ? 0 : remainder - 1)];
+        if (Base64Url.DecodeFromChars(encodedToken, bytes, out _, out var written) != OperationStatus.Done || written != bytes.Length)
+            throw new FormatException("Expected canonical base64url transport encoding.");
+
+        var chars = ArrayPool<char>.Shared.Rent(encodedToken.Length);
+        try
+        {
+            if (!Base64Url.TryEncodeToChars(bytes, chars, out var charsWritten)
+                || !chars.AsSpan(0, charsWritten).SequenceEqual(encodedToken))
+                throw new FormatException("Expected canonical base64url transport encoding.");
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(chars);
+        }
+
+        return bytes;
+    }
+
+    // Returns the content of a definite-length byte string without a copy.
+    private static ReadOnlyMemory<byte> ReadByteStringContent(CborReader reader)
+    {
+        if (reader.PeekState() != CborReaderState.ByteString)
+            throw new FormatException("Expected a COSE byte string.");
+
+        var encoded = reader.ReadEncodedValue();
+        var headerLength = (encoded.Span[0] & 0x1F) switch
+        {
+            < 24 => 1,
+            24 => 2,
+            25 => 3,
+            26 => 5,
+            27 => 9,
+            _ => throw new FormatException("Expected a definite-length COSE byte string."),
+        };
+        return encoded[headerLength..];
+    }
     internal static byte[] CreateSignatureInput(ReadOnlySpan<byte> protectedHeaders, ReadOnlySpan<byte> payload)
     {
-        var writer = new CborWriter();
-        writer.WriteStartArray(4);
-        writer.WriteTextString("Signature1");
-        writer.WriteByteString(protectedHeaders);
-        writer.WriteByteString(Array.Empty<byte>());
-        writer.WriteByteString(payload);
-        writer.WriteEndArray();
-        return writer.Encode();
+        // Sig_structure = ["Signature1", body_protected, external_aad = h'', payload] (RFC 9052, section 4.4), in one buffer.
+        var input = new byte[1 + s_signature1Context.Length + ByteStringLength(protectedHeaders.Length) + 1 + ByteStringLength(payload.Length)];
+        input[0] = 0x84;
+        s_signature1Context.CopyTo(input.AsSpan(1));
+        var offset = 1 + s_signature1Context.Length;
+        offset += WriteByteString(input.AsSpan(offset), protectedHeaders);
+        input[offset++] = 0x40;
+        WriteByteString(input.AsSpan(offset), payload);
+        return input;
+    }
+
+    // The CBOR text string "Signature1".
+    private static readonly byte[] s_signature1Context = [0x6A, .. "Signature1"u8];
+
+    private static int ByteStringHeaderLength(int length) => length switch
+    {
+        < 24 => 1,
+        <= byte.MaxValue => 2,
+        <= ushort.MaxValue => 3,
+        _ => 5,
+    };
+
+    private static int ByteStringLength(int length) => ByteStringHeaderLength(length) + length;
+
+    private static int WriteByteString(Span<byte> destination, ReadOnlySpan<byte> value)
+    {
+        var headerLength = ByteStringHeaderLength(value.Length);
+        switch (headerLength)
+        {
+            case 1:
+                destination[0] = (byte)(0x40 | value.Length);
+                break;
+            case 2:
+                destination[0] = 0x58;
+                destination[1] = (byte)value.Length;
+                break;
+            case 3:
+                destination[0] = 0x59;
+                BinaryPrimitives.WriteUInt16BigEndian(destination[1..], (ushort)value.Length);
+                break;
+            default:
+                destination[0] = 0x5A;
+                BinaryPrimitives.WriteUInt32BigEndian(destination[1..], (uint)value.Length);
+                break;
+        }
+
+        value.CopyTo(destination[headerLength..]);
+        return headerLength + value.Length;
     }
 
     // RSA signatures have the modulus length; the handler compares it with the key size.
@@ -137,7 +218,7 @@ internal static class CoseSign1Reader
 
     private const int MaximumKeyIdLength = 128;
 
-    private static (string Algorithm, int CoseAlgorithm, string KeyId) ReadProtectedHeaders(byte[] bytes)
+    private static (string Algorithm, int CoseAlgorithm, string KeyId) ReadProtectedHeaders(ReadOnlyMemory<byte> bytes)
     {
         var reader = new CborReader(bytes, CborConformanceMode.Strict);
         var count = reader.ReadStartMap();
@@ -146,17 +227,21 @@ internal static class CoseSign1Reader
             throw new FormatException("Expected protected alg, kid and optional CWT typ.");
         }
 
-        var labels = new HashSet<int>();
+        var labels = 0;
         string algorithm = string.Empty;
         int coseAlgorithm = 0;
         string keyId = string.Empty;
         for (var i = 0; i < count; i++)
         {
             var label = reader.ReadInt32();
-            if (!labels.Add(label))
+            // Only alg (1), kid (4) and typ (16) are accepted; the switch below rejects other labels.
+            var flag = label switch { 1 => 1, 4 => 2, 16 => 4, _ => 0 };
+            if ((labels & flag) != 0)
             {
                 throw new FormatException("Duplicate COSE header label.");
             }
+
+            labels |= flag;
 
             switch (label)
             {
@@ -179,7 +264,7 @@ internal static class CoseSign1Reader
 
         reader.ReadEndMap();
         RequireEnd(reader);
-        if (!labels.Contains(1) || !labels.Contains(4))
+        if ((labels & 3) != 3)
             throw new FormatException("Protected alg and kid are required.");
         return (algorithm, coseAlgorithm, keyId);
     }

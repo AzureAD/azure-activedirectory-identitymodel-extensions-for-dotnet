@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Security.Claims;
-using System.Security.Cryptography.Cose;
 using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
 
@@ -21,15 +20,16 @@ namespace Microsoft.IdentityModel.CborWebTokens
         public const int MaximumEncodedLength = 16_384;
         private readonly Dictionary<string, object> _claims;
 
-        private CwtSecurityToken(string encodedToken, CoseSign1Message message, Dictionary<string, object> claims,
-            string algorithm, int coseAlgorithm, string keyId)
+        private CwtSecurityToken(string encodedToken, CoseSign1Reader.Envelope envelope, Dictionary<string, object> claims)
         {
             EncodedToken = encodedToken;
-            Message = message;
+            ProtectedHeaders = envelope.ProtectedHeaders;
+            Payload = envelope.Payload;
+            Signature = envelope.Signature;
             _claims = claims;
-            Algorithm = algorithm;
-            CoseAlgorithm = coseAlgorithm;
-            KeyId = keyId;
+            Algorithm = envelope.Algorithm;
+            CoseAlgorithm = envelope.CoseAlgorithm;
+            KeyId = envelope.KeyId;
         }
 
         /// <summary>Gets the original base64url transport string.</summary>
@@ -38,7 +38,9 @@ namespace Microsoft.IdentityModel.CborWebTokens
         public string Algorithm { get; }
         /// <summary>Gets the normalized claim names, without authenticating the token.</summary>
         public IEnumerable<string> ClaimNames => _claims.Keys;
-        internal CoseSign1Message Message { get; }
+        internal ReadOnlyMemory<byte> ProtectedHeaders { get; }
+        internal ReadOnlyMemory<byte> Payload { get; }
+        internal ReadOnlyMemory<byte> Signature { get; }
         internal int CoseAlgorithm { get; }
 
         IEnumerable<string> ITokenPayloadReader.PayloadClaimNames => _claims.Keys;
@@ -166,7 +168,7 @@ namespace Microsoft.IdentityModel.CborWebTokens
         }
 
         internal SecondarySignatureProof GetSecondarySignatureProof() =>
-            _secondaryProof ??= MicrosoftCwtClaimsProfile.ReadSecondarySignatureProof(Message.RawProtectedHeaders, Message.Content!.Value);
+            _secondaryProof ??= MicrosoftCwtClaimsProfile.ReadSecondarySignatureProof(ProtectedHeaders, Payload);
 
         internal sealed class SecondarySignatureProof
         {
@@ -213,7 +215,7 @@ namespace Microsoft.IdentityModel.CborWebTokens
         {
             var envelope = CoseSign1Reader.Read(encodedToken);
             var claims = MicrosoftCwtClaimsProfile.ReadClaims(envelope.Payload);
-            return new CwtSecurityToken(encodedToken, envelope.Message, claims, envelope.Algorithm, envelope.CoseAlgorithm, envelope.KeyId);
+            return new CwtSecurityToken(encodedToken, envelope, claims);
         }
 
         private string GetString(string name) => _claims.TryGetValue(name, out var value) ? (string)value : string.Empty;
