@@ -3,12 +3,10 @@
 
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.IdentityModel.Tokens.Experimental;
 using Microsoft.IdentityModel.Tokens.Saml;
-using TokenLogMessages = Microsoft.IdentityModel.Tokens.LogMessages;
 
 #nullable enable
 namespace Microsoft.IdentityModel.Tokens.Saml2
@@ -18,11 +16,6 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
     /// </summary>
     public partial class Saml2SecurityTokenHandler : SecurityTokenHandler, IResultBasedValidation
     {
-        private static readonly ConditionalWeakTable<ITokenReplayCache, object> s_replayCacheLocks = new();
-
-        [ThreadStatic]
-        private static bool t_oneTimeUseHandledReplayCache;
-
         /// <inheritdoc/>
         internal override async Task<ValidationResult<ValidatedToken, ValidationError>> ValidateTokenAsync(
             string token,
@@ -214,23 +207,12 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             if (!signingKeyResult.Succeeded)
                 return signingKeyResult.Error!.AddCurrentStackFrame();
 
-            bool oneTimeUseHandledReplayCache;
-            ValidationError? conditionsError;
-            t_oneTimeUseHandledReplayCache = false;
-            try
-            {
-                conditionsError = ValidateConditions(samlToken, validationParameters, callContext);
-                oneTimeUseHandledReplayCache = t_oneTimeUseHandledReplayCache;
-            }
-            finally
-            {
-                t_oneTimeUseHandledReplayCache = false;
-            }
+            var conditionsResult = ValidateConditions(samlToken, validationParameters, callContext);
 
-            if (conditionsError is not null)
-                return conditionsError.AddCurrentStackFrame();
+            if (!conditionsResult.Succeeded)
+                return conditionsResult.Error!.AddCurrentStackFrame();
 
-            if (!oneTimeUseHandledReplayCache)
+            if (!conditionsResult.Result)
             {
                 ValidationResult<DateTime?, ValidationError> tokenReplayResult = Validators.ValidateTokenReplayInternal(
                     samlToken.Assertion.Conditions?.NotOnOrAfter,
@@ -259,8 +241,11 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
         /// <param name="samlToken">A <see cref="Saml2SecurityToken"/> that contains the <see cref="Saml2Conditions"/>.</param>
         /// <param name="validationParameters">The <see cref="ValidationParameters"/> to be used for validating the token.</param>
         /// <param name="callContext">The <see cref="CallContext"/> that contains call information.</param>
-        /// <returns>A <see cref="ValidationError"/> if condition validation fails; otherwise, <see langword="null"/>.</returns>
-        protected virtual ValidationError? ValidateConditions(
+        /// <returns>
+        /// A successful result containing <see langword="true"/> if replay validation is complete, or
+        /// <see langword="false"/> if the caller must perform replay validation; otherwise, a <see cref="ValidationError"/>.
+        /// </returns>
+        protected virtual ValidationResult<bool, ValidationError> ValidateConditions(
             Saml2SecurityToken samlToken,
             ValidationParameters validationParameters,
             CallContext callContext)
@@ -281,10 +266,18 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
             Saml2Conditions? conditions = samlToken.Assertion.Conditions;
             if (conditions is null)
-                return null;
+                return false;
 
-            // Evaluate ProxyRestriction before OneTimeUse so an assertion carrying an unsupported
-            // ProxyRestriction fails without consuming a OneTimeUse replay-cache entry.
+            bool replayValidationComplete = false;
+            if (conditions.OneTimeUse)
+            {
+                var oneTimeUseResult = ValidateOneTimeUseCondition(samlToken, validationParameters, callContext);
+                if (!oneTimeUseResult.Succeeded)
+                    return oneTimeUseResult.Error!.AddCurrentStackFrame();
+
+                replayValidationComplete = oneTimeUseResult.Result;
+            }
+
             if (conditions.ProxyRestriction is not null)
             {
                 ValidationError? proxyRestrictionError = ValidateProxyRestriction(samlToken, validationParameters, callContext);
@@ -292,14 +285,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                     return proxyRestrictionError.AddCurrentStackFrame();
             }
 
-            if (conditions.OneTimeUse)
-            {
-                ValidationError? oneTimeUseError = ValidateOneTimeUseCondition(samlToken, validationParameters, callContext);
-                if (oneTimeUseError is not null)
-                    return oneTimeUseError.AddCurrentStackFrame();
-            }
-
-            return null;
+            return replayValidationComplete;
         }
 
         /// <summary>
@@ -326,120 +312,25 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
         /// <param name="samlToken">The <see cref="Saml2SecurityToken"/> that is being validated.</param>
         /// <param name="validationParameters">The <see cref="ValidationParameters"/> to be used for validating the token.</param>
         /// <param name="callContext">The <see cref="CallContext"/> that contains call information.</param>
-        /// <returns>A <see cref="ValidationError"/> if validation fails; otherwise, <see langword="null"/>.</returns>
-        protected virtual ValidationError? ValidateOneTimeUseCondition(
+        /// <returns>
+        /// A successful result containing <see langword="true"/> if replay validation is complete, or
+        /// <see langword="false"/> if the caller must perform replay validation; otherwise, a <see cref="ValidationError"/>.
+        /// </returns>
+        /// <remarks>
+        /// The default implementation rejects OneTimeUse with IDX13510, regardless of the configured
+        /// replay cache or replay validator. Override this method to supply a OneTimeUse policy.
+        /// An override returning <see langword="true"/> owns replay enforcement; returning
+        /// <see langword="false"/> leaves the normal replay validator to run after condition validation.
+        /// </remarks>
+        protected virtual ValidationResult<bool, ValidationError> ValidateOneTimeUseCondition(
             Saml2SecurityToken samlToken,
             ValidationParameters validationParameters,
             CallContext callContext)
         {
-            if (samlToken is null)
-                return ValidationError.NullParameter(nameof(samlToken), ValidationError.GetCurrentStackFrame());
-
-            if (validationParameters is null)
-                return ValidationError.NullParameter(nameof(validationParameters), ValidationError.GetCurrentStackFrame());
-
-            if (samlToken.Assertion is null)
-            {
-                return new ValidationError(
-                    new MessageDetail(Saml.LogMessages.IDX11315),
-                    ValidationFailureType.SecurityTokenNotExpectedType,
-                    ValidationError.GetCurrentStackFrame());
-            }
-
-            if (validationParameters.TokenReplayCache is not null)
-            {
-                DateTime? expires = samlToken.Assertion.Conditions?.NotOnOrAfter;
-                string? assertionId = samlToken.Assertion.Id?.Value;
-                if (string.IsNullOrWhiteSpace(assertionId))
-                {
-                    return new ValidationError(
-                        new MessageDetail(LogMessages.IDX13510),
-                        Saml2ValidationFailure.OneTimeUseConditionNotSupported,
-                        ValidationError.GetCurrentStackFrame());
-                }
-
-                if (expires is null)
-                {
-                    return new TokenReplayValidationError(
-                        new MessageDetail(
-                            TokenLogMessages.IDX10227,
-                            assertionId),
-                        TokenReplayValidationFailure.NoExpiration,
-                        ValidationError.GetCurrentStackFrame(),
-                        expires);
-                }
-
-                string replayCacheKey = CreateOneTimeUseReplayCacheKey(samlToken.Issuer, assertionId!);
-                ITokenReplayCache replayCache = validationParameters.TokenReplayCache;
-                object cacheLock = s_replayCacheLocks.GetValue(replayCache, static _ => new object());
-
-                try
-                {
-                    lock (cacheLock)
-                    {
-                        if (replayCache.TryFind(replayCacheKey))
-                        {
-                            return new TokenReplayValidationError(
-                                new MessageDetail(
-                                    TokenLogMessages.IDX10228,
-                                    replayCacheKey),
-                                TokenReplayValidationFailure.TokenFoundInCache,
-                                ValidationError.GetCurrentStackFrame(),
-                                expires);
-                        }
-
-                        if (!replayCache.TryAdd(replayCacheKey, expires.Value))
-                        {
-                            return new TokenReplayValidationError(
-                                new MessageDetail(
-                                    TokenLogMessages.IDX10229,
-                                    replayCacheKey),
-                                TokenReplayValidationFailure.AddToCacheFailed,
-                                ValidationError.GetCurrentStackFrame(),
-                                expires);
-                        }
-                    }
-                }
-#pragma warning disable CA1031 // Do not catch general exception types
-                catch (Exception ex)
-#pragma warning restore CA1031 // Do not catch general exception types
-                {
-                    return new TokenReplayValidationError(
-                        new MessageDetail(TokenLogMessages.IDX10276),
-                        TokenReplayValidationFailure.ValidatorThrew,
-                        ValidationError.GetCurrentStackFrame(),
-                        expires,
-                        ex);
-                }
-
-                if (validationParameters.TokenReplayValidator is DefaultTokenReplayValidator or NoOpTokenReplayValidator)
-                    t_oneTimeUseHandledReplayCache = true;
-
-                return null;
-            }
-
-            if (validationParameters.TokenReplayValidator is not DefaultTokenReplayValidator and not NoOpTokenReplayValidator)
-                return null;
-
             return new ValidationError(
                 new MessageDetail(LogMessages.IDX13510),
                 Saml2ValidationFailure.OneTimeUseConditionNotSupported,
                 ValidationError.GetCurrentStackFrame());
-        }
-
-        private static string CreateOneTimeUseReplayCacheKey(string? issuer, string assertionId)
-        {
-            return string.Concat("Saml2OneTimeUse:", issuer ?? string.Empty, ":", assertionId);
-        }
-
-        private sealed class Saml2ValidationFailure : ValidationFailureType
-        {
-            private Saml2ValidationFailure(string name) : base(name)
-            {
-            }
-
-            internal static readonly Saml2ValidationFailure OneTimeUseConditionNotSupported = new(nameof(OneTimeUseConditionNotSupported));
-            internal static readonly Saml2ValidationFailure ProxyRestrictionConditionNotSupported = new(nameof(ProxyRestrictionConditionNotSupported));
         }
 
         #region Explicit Interface Implementations

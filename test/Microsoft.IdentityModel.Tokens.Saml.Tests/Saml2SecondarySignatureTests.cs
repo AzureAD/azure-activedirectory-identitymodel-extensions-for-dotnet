@@ -179,14 +179,13 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public async Task OneTimeUse_ResultBased_ReplayEnforcedAfterSecondarySignature(bool validateSecondary)
+        public async Task OneTimeUse_ResultBased_DefaultHookRejectsAfterSecondarySignature(bool validateSecondary)
         {
             // Arrange
             using var fixture = new Fixture();
             var assertion = (Saml2SecurityToken)fixture.Handler.CreateToken(fixture.Descriptor);
             assertion.Assertion.Conditions.OneTimeUse = true;
             string token = fixture.Handler.WriteToken(assertion);
-            string replayKey = $"Saml2OneTimeUse:{Issuer}:{assertion.Assertion.Id.Value}";
             var cache = new ReplayCache();
             var parameters = fixture.ResultParameters(validateSecondary ? fixture.Policy(true) : null);
             parameters.TokenReplayCache = cache;
@@ -199,17 +198,23 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                 var invalid = await handler.ValidateTokenAsync(token, parameters, new CallContext());
                 Assert.False(invalid.Succeeded);
                 Assert.IsType<SignatureValidationError>(invalid.Error);
-                Assert.False(cache.TryFind(replayKey));
+                Assert.Equal(0, cache.Count);
                 fixture.Configuration.SigningKeys.Add(fixture.SecondaryKey);
             }
 
             var first = await handler.ValidateTokenAsync(token, parameters, new CallContext());
-            Assert.True(first.Succeeded, first.Succeeded ? null : first.Error.Message);
-            Assert.True(cache.TryFind(replayKey));
+            Assert.False(first.Succeeded);
+            Assert.Same(Saml2ValidationFailure.OneTimeUseConditionNotSupported, first.Error.FailureType);
+            Assert.IsType<SecurityTokenValidationException>(first.Error.GetException());
+            Assert.Contains("IDX13510:", first.Error.Message, StringComparison.Ordinal);
+            Assert.Equal(0, cache.Count);
 
             var second = await handler.ValidateTokenAsync(token, parameters, new CallContext());
             Assert.False(second.Succeeded);
-            Assert.IsType<SecurityTokenReplayDetectedException>(second.Error.GetException());
+            Assert.Same(Saml2ValidationFailure.OneTimeUseConditionNotSupported, second.Error.FailureType);
+            Assert.IsType<SecurityTokenValidationException>(second.Error.GetException());
+            Assert.Contains("IDX13510:", second.Error.Message, StringComparison.Ordinal);
+            Assert.Equal(0, cache.Count);
         }
 
         [Theory]
@@ -1350,6 +1355,8 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
         private sealed class ReplayCache : ITokenReplayCache
         {
             private readonly HashSet<string> _tokens = new HashSet<string>(StringComparer.Ordinal);
+
+            public int Count => _tokens.Count;
 
             public bool TryAdd(string securityToken, DateTime expiresOn) => _tokens.Add(securityToken);
 
