@@ -13,6 +13,7 @@ using Microsoft.IdentityModel.Tokens;
 using Xunit;
 using TestIssuer = Microsoft.IdentityModel.CborWebTokens.Tests.CwtJwtParityTests.TestIssuer;
 using TokenClaims = Microsoft.IdentityModel.CborWebTokens.Tests.CwtJwtParityTests.TokenClaims;
+using Microsoft.IdentityModel.CborWebTokens.Experimental;
 
 namespace Microsoft.IdentityModel.CborWebTokens.Tests;
 

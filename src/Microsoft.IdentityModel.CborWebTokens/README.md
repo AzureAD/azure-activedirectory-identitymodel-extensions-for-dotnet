@@ -4,6 +4,10 @@ This .NET 10-only experiment reads canonical base64url COSE_Sign1 CWTs and retur
 the existing IdentityModel `TokenValidationResult`/claims model. It is not complete
 RFC 8392 support, a production issuer adapter, or a token issuer.
 
+All types are internal and are in the `Microsoft.IdentityModel.CborWebTokens.Experimental`
+namespace. The package has no public API while the experiment continues. The types and
+examples below describe the internal contract and can change without notice.
+
 `CwtClaimKey` names the supported [IANA CWT claim keys](https://www.iana.org/assignments/cwt/):
 `iss=1`, `sub=2`, `aud=3`, `exp=4`, `nbf=5`, `iat=6`, `cti=7`, `cnf=8`, and `scope=9`.
 Scope is projected as `scp`. The reader also accepts text claim names and rejects

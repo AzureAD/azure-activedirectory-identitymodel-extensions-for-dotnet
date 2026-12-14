@@ -77,6 +77,6 @@ Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest.CreateErro
 Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureVerifier
 static Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureVerifier.ValidateOverrideKey(in Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest request) -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureResult
 static Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureVerifier.VerifyWithConfigurationKeys(in Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest request, byte[] signingInput, int signingInputLength, byte[] signature, int signatureLength) -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureResult
-Microsoft.IdentityModel.Tokens.ITokenPayloadReader
-Microsoft.IdentityModel.Tokens.ITokenPayloadReader.PayloadClaimNames.get -> System.Collections.Generic.IEnumerable<string>
-Microsoft.IdentityModel.Tokens.ITokenPayloadReader.TryGetPayloadValue<T>(string name, out T value) -> bool
+Microsoft.IdentityModel.Tokens.Experimental.ITokenPayloadReader
+Microsoft.IdentityModel.Tokens.Experimental.ITokenPayloadReader.PayloadClaimNames.get -> System.Collections.Generic.IEnumerable<string>
+Microsoft.IdentityModel.Tokens.Experimental.ITokenPayloadReader.TryGetPayloadValue<T>(string name, out T value) -> bool

@@ -7,7 +7,7 @@ using System.Linq;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.IdentityModel.Tokens.Experimental;
 
-namespace Microsoft.IdentityModel.CborWebTokens;
+namespace Microsoft.IdentityModel.CborWebTokens.Experimental;
 
 /// <summary>
 /// Binds one issuer to its signing keys and audiences for <see cref="CwtTokenHandler"/>.
@@ -20,7 +20,7 @@ namespace Microsoft.IdentityModel.CborWebTokens;
 /// Lifetime validation has no clock skew.
 /// For a multi-tenant issuer, use <see cref="TokenValidationParameters"/> with an issuer validator.
 /// </remarks>
-public sealed class CwtValidationPolicy
+internal sealed class CwtValidationPolicy
 {
     /// <summary>Initializes a policy that accepts tokens signed with static keys.</summary>
     /// <param name="issuer">The only issuer that the policy accepts.</param>

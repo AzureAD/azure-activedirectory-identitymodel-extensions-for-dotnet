@@ -7,14 +7,15 @@ using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.IdentityModel.Tokens.Experimental;
 
-namespace Microsoft.IdentityModel.CborWebTokens
+namespace Microsoft.IdentityModel.CborWebTokens.Experimental
 {
     /// <summary>
     /// Represents a token in the experimental, bounded COSE_Sign1 CWT profile.
     /// Reading a token does not validate its signature or claims.
     /// </summary>
-    public sealed class CwtSecurityToken : SecurityToken, ITokenPayloadReader
+    internal sealed class CwtSecurityToken : SecurityToken, ITokenPayloadReader
     {
         /// <summary>The maximum base64url token length supported by this experimental profile.</summary>
         public const int MaximumEncodedLength = 16_384;

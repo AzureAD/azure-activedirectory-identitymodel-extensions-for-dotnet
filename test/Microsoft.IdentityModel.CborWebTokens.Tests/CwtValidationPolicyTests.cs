@@ -9,6 +9,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.IdentityModel.Tokens.Experimental;
 using Xunit;
 using static Microsoft.IdentityModel.CborWebTokens.Tests.CwtJwtParityTests;
+using Microsoft.IdentityModel.CborWebTokens.Experimental;
 
 namespace Microsoft.IdentityModel.CborWebTokens.Tests;
 
