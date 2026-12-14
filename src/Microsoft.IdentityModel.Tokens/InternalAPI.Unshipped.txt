@@ -21,8 +21,8 @@ const Microsoft.IdentityModel.Tokens.LogMessages.IDX10279 = "IDX10279: Secondary
 const Microsoft.IdentityModel.Tokens.LogMessages.IDX10280 = "IDX10280: Secondary AlgorithmValidator threw an exception, see inner exception." -> string
 const Microsoft.IdentityModel.Tokens.LogMessages.IDX10281 = "IDX10281: Secondary SigningKeyValidator returned false, securityKey: '{0}'." -> string
 const Microsoft.IdentityModel.Tokens.LogMessages.IDX10282 = "IDX10282: Secondary SigningKeyValidator threw an exception, see inner exception." -> string
-static Microsoft.IdentityModel.Tokens.Validators.ValidateSecondaryAlgorithm(string algorithm, Microsoft.IdentityModel.Tokens.SecurityKey key, Microsoft.IdentityModel.Tokens.SecurityToken token, Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters validationParameters) -> Microsoft.IdentityModel.Tokens.Experimental.ValidationError
-static Microsoft.IdentityModel.Tokens.Validators.ValidateSecondarySigningKey(Microsoft.IdentityModel.Tokens.SecurityKey key, Microsoft.IdentityModel.Tokens.SecurityToken token, Microsoft.IdentityModel.Tokens.SecondarySignatureValidationParameters validationParameters, System.TimeProvider timeProvider, System.TimeSpan clockSkew) -> Microsoft.IdentityModel.Tokens.Experimental.ValidationError
+static Microsoft.IdentityModel.Tokens.Validators.ValidateSecondaryAlgorithm(string algorithm, Microsoft.IdentityModel.Tokens.SecurityKey key, Microsoft.IdentityModel.Tokens.SecurityToken token, Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters validationParameters) -> Microsoft.IdentityModel.Tokens.Experimental.ValidationError
+static Microsoft.IdentityModel.Tokens.Validators.ValidateSecondarySigningKey(Microsoft.IdentityModel.Tokens.SecurityKey key, Microsoft.IdentityModel.Tokens.SecurityToken token, Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters validationParameters, System.TimeProvider timeProvider, System.TimeSpan clockSkew) -> Microsoft.IdentityModel.Tokens.Experimental.ValidationError
 static Microsoft.IdentityModel.Tokens.Validators.ValidateSignatureKey(Microsoft.IdentityModel.Tokens.SecurityKey securityKey, System.DateTime utcNow, System.TimeSpan clockSkew) -> Microsoft.IdentityModel.Tokens.Experimental.ValidationResult<Microsoft.IdentityModel.Tokens.Experimental.ValidatedSignatureKey, Microsoft.IdentityModel.Tokens.Experimental.ValidationError>
 const Microsoft.IdentityModel.Telemetry.TelemetryConstants.SignatureTypeTag = "SignatureType" -> string
 const Microsoft.IdentityModel.Telemetry.TelemetryConstants.PrimarySignature = "Primary" -> string
@@ -30,3 +30,50 @@ const Microsoft.IdentityModel.Telemetry.TelemetryConstants.SecondarySignature = 
 Microsoft.IdentityModel.Telemetry.ITelemetryClient.IncrementSignatureValidationCounter(string errorType, string issuer, string algorithm, Microsoft.IdentityModel.Tokens.SecurityKey key, bool isSecondary) -> void
 Microsoft.IdentityModel.Telemetry.TelemetryClient.IncrementSignatureValidationCounter(string errorType, string issuer, string algorithm, Microsoft.IdentityModel.Tokens.SecurityKey key, bool isSecondary) -> void
 static Microsoft.IdentityModel.Telemetry.CryptoTelemetry.RecordSecondarySignatureValidation(Microsoft.IdentityModel.Telemetry.ITelemetryClient telemetryClient, string errorType, string? issuer, string? algorithm, Microsoft.IdentityModel.Tokens.SecurityKey? key) -> void
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidator
+virtual Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidator.Invoke(Microsoft.IdentityModel.Tokens.SecurityToken! token, Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters! validationParameters, Microsoft.IdentityModel.Tokens.BaseConfiguration? configuration, Microsoft.IdentityModel.Tokens.CallContext? callContext) -> Microsoft.IdentityModel.Tokens.SecurityKey!
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters.SignatureValidator.get -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidator?
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters.SignatureValidator.set -> void
+Microsoft.IdentityModel.Tokens.SecurityToken.SecondarySigningKey.get -> Microsoft.IdentityModel.Tokens.SecurityKey?
+Microsoft.IdentityModel.Tokens.TokenValidationResult.SecondarySigningKey.get -> Microsoft.IdentityModel.Tokens.SecurityKey?
+Microsoft.IdentityModel.Tokens.Experimental.ValidatedToken.ValidatedSecondarySignatureKey.get -> Microsoft.IdentityModel.Tokens.SecurityKey?
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters
+~Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters.AlgorithmValidator.get -> System.Func<string, Microsoft.IdentityModel.Tokens.SecurityKey, Microsoft.IdentityModel.Tokens.SecurityToken, bool>
+~Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters.AlgorithmValidator.set -> void
+~Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters.SigningKeyValidator.get -> System.Func<Microsoft.IdentityModel.Tokens.SecurityKey, Microsoft.IdentityModel.Tokens.SecurityToken, bool>
+~Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters.SigningKeyValidator.set -> void
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters.ValidateCertificateLifetime.get -> bool
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters.ValidateCertificateLifetime.set -> void
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters.SecondarySignatureValidationParameters() -> void
+~Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters.SecondarySignatureValidationParameters(Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters other) -> void
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters.RequireSignature.get -> bool
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters.RequireSignature.set -> void
+~Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters.ValidAlgorithms.get -> System.Collections.Generic.IList<string>
+~Microsoft.IdentityModel.Tokens.SecurityTokenDescriptor.SecondarySigningCredentials.get -> Microsoft.IdentityModel.Tokens.SigningCredentials
+~Microsoft.IdentityModel.Tokens.SecurityTokenDescriptor.SecondarySigningCredentials.set -> void
+~Microsoft.IdentityModel.Tokens.TokenValidationParameters.SecondarySignatureValidationParameters.get -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters
+~Microsoft.IdentityModel.Tokens.TokenValidationParameters.SecondarySignatureValidationParameters.set -> void
+Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.SecondarySignatureValidationParameters.get -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters?
+Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.SecondarySignatureValidationParameters.set -> void
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureResult
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureResult.Error.get -> Microsoft.IdentityModel.Tokens.Experimental.ValidationError?
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureResult.Key.get -> Microsoft.IdentityModel.Tokens.SecurityKey?
+static Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureResult.Failure(Microsoft.IdentityModel.Tokens.Experimental.ValidationError error) -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureResult
+static Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureResult.Success(Microsoft.IdentityModel.Tokens.SecurityKey key) -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureResult
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest.SecondarySignatureRequest(Microsoft.IdentityModel.Tokens.SecurityToken token, string? issuer, string algorithm, string keyId, Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters parameters, Microsoft.IdentityModel.Tokens.CryptoProviderFactory? cryptoProviderFactory, System.TimeProvider timeProvider, System.TimeSpan clockSkew, Microsoft.IdentityModel.Tokens.BaseConfiguration? configuration, Microsoft.IdentityModel.Tokens.CallContext? callContext, Microsoft.IdentityModel.Telemetry.ITelemetryClient telemetryClient, System.Func<string, System.Exception?, Microsoft.IdentityModel.Tokens.Experimental.ValidationError> createError) -> void
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest.Token.get -> Microsoft.IdentityModel.Tokens.SecurityToken
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest.Issuer.get -> string?
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest.Algorithm.get -> string
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest.KeyId.get -> string
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest.Parameters.get -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest.CryptoProviderFactory.get -> Microsoft.IdentityModel.Tokens.CryptoProviderFactory?
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest.TimeProvider.get -> System.TimeProvider
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest.ClockSkew.get -> System.TimeSpan
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest.Configuration.get -> Microsoft.IdentityModel.Tokens.BaseConfiguration?
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest.CallContext.get -> Microsoft.IdentityModel.Tokens.CallContext?
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest.TelemetryClient.get -> Microsoft.IdentityModel.Telemetry.ITelemetryClient
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest.CreateError.get -> System.Func<string, System.Exception?, Microsoft.IdentityModel.Tokens.Experimental.ValidationError>
+Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureVerifier
+static Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureVerifier.ValidateOverrideKey(in Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest request) -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureResult
+static Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureVerifier.VerifyWithConfigurationKeys(in Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest request, byte[] signingInput, int signingInputLength, byte[] signature, int signatureLength) -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureResult

@@ -11,6 +11,7 @@ using System.Security.Claims;
 using System.Security.Cryptography.Cose;
 using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.IdentityModel.Tokens.Experimental;
 
 namespace Microsoft.IdentityModel.CborWebTokens
 {
@@ -156,7 +157,7 @@ namespace Microsoft.IdentityModel.CborWebTokens
         /// A <see cref="SecondarySignatureValidator"/> uses these values to verify the proof with an application-owned key.
         /// Each call returns new copies, so changes to the returned bytes do not affect later calls or validation.
         /// </remarks>
-        public bool TryGetSecondarySignature(out ReadOnlyMemory<byte> signingInput, out ReadOnlyMemory<byte> signature)
+        internal bool TryGetSecondarySignature(out ReadOnlyMemory<byte> signingInput, out ReadOnlyMemory<byte> signature)
         {
             var proof = GetSecondarySignatureProof();
             if (!proof.IsPresent || proof.Error is not null)

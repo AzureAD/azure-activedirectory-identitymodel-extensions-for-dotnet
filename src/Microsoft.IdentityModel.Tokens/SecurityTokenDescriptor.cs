@@ -103,7 +103,7 @@ namespace Microsoft.IdentityModel.Tokens
         /// Gets or sets optional secondary signing credentials for the JsonWebTokenHandler and Saml2SecurityTokenHandler proofs of concept.
         /// Requires primary signing credentials and a non-empty secondary key ID.
         /// </summary>
-        public SigningCredentials SecondarySigningCredentials { get; set; }
+        internal SigningCredentials SecondarySigningCredentials { get; set; }
 
         /// <summary>
         /// Gets or sets the <see cref="ClaimsIdentity"/>.

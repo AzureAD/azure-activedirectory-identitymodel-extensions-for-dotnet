@@ -8,6 +8,7 @@ static Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping.GetClaimName(lo
 static Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping.IsProtectedExtensionClaimName(string! name) -> bool
 Microsoft.IdentityModel.CborWebTokens.CwtTokenHandler.TelemetryClient -> Microsoft.IdentityModel.Telemetry.ITelemetryClient!
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.GetSecondarySignatureProof() -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.TryGetSecondarySignature(out System.ReadOnlyMemory<byte> signingInput, out System.ReadOnlyMemory<byte> signature) -> bool
 static Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.CreateSignatureInput(System.ReadOnlySpan<byte> protectedHeaders, System.ReadOnlySpan<byte> payload) -> byte[]!
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof
 static readonly Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.Absent -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof!

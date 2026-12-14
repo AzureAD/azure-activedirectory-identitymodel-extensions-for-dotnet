@@ -13,6 +13,7 @@ using System.Security.Cryptography.Cose;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.IdentityModel.Tokens.Experimental;
 using Xunit;
 
 namespace Microsoft.IdentityModel.CborWebTokens.Tests;
