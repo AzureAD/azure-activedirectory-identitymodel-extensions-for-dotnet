@@ -922,6 +922,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml
         /// </summary>
         /// <param name="securityToken">a <see cref="SamlSecurityToken"/> that contains the <see cref="SamlConditions"/>.</param>
         /// <param name="validationParameters">The <see cref="TokenValidationParameters"/> to be used for validating the token.</param>
+        /// <remarks>If conditions are absent and audience presence is not required, lifetime validation is invoked with null validity dates.</remarks>
         /// <exception cref="ArgumentNullException">If <paramref name="securityToken"/> is null or empty.</exception>
         /// <exception cref="ArgumentNullException">If <paramref name="validationParameters"/> is null.</exception>
         /// <exception cref="ArgumentNullException">If <see cref="SamlSecurityToken.Assertion"/> is null.</exception>
@@ -943,6 +944,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml
                 if (validationParameters.RequireAudience)
                     throw LogExceptionMessage(new SamlSecurityTokenException(LogMessages.IDX11401));
 
+                ValidateLifetime(null, null, securityToken, validationParameters);
                 return;
             }
 

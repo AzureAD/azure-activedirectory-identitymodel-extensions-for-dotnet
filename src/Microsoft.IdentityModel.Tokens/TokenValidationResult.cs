@@ -237,6 +237,18 @@ namespace Microsoft.IdentityModel.Tokens
         /// </summary>
         public SecurityToken SecurityToken { get; set; }
 
+#nullable enable
+        /// <summary>
+        /// Gets the <see cref="SecurityKey"/> that validated the secondary signature during this validation.
+        /// </summary>
+        /// <remarks>
+        /// This value is <see langword="null"/> when no secondary signature was validated.
+        /// Unlike <see cref="SecurityToken.SecondarySigningKey"/>, it belongs to this result and is not changed
+        /// by later or concurrent validation of the same token instance.
+        /// </remarks>
+        public SecurityKey? SecondarySigningKey { get; internal set; }
+#nullable restore
+
         /// <summary>
         /// The <see cref="SecurityToken"/> to be returned when validation fails.
         /// </summary>
