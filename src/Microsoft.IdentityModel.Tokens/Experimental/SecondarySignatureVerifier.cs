@@ -6,9 +6,8 @@ using System;
 using System.Security.Cryptography;
 using Microsoft.IdentityModel.Logging;
 using Microsoft.IdentityModel.Telemetry;
-using Microsoft.IdentityModel.Tokens.Experimental;
 
-namespace Microsoft.IdentityModel.Tokens
+namespace Microsoft.IdentityModel.Tokens.Experimental
 {
     /// <summary>
     /// The outcome of validating a secondary signature: an error, the validated key, or neither when no proof was present.

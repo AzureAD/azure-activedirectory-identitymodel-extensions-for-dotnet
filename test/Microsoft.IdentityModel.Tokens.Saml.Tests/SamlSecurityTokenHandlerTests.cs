@@ -60,6 +60,8 @@ namespace Microsoft.IdentityModel.Tokens.Saml.Tests
 
             // Assert
             Assert.Contains("IDX11403:", exception.Message);
+            Assert.Contains("SAML 1.1", exception.Message);
+            Assert.DoesNotContain("Saml2SecurityTokenHandler", exception.Message);
             Assert.False(result.IsValid);
             Assert.Contains("IDX11403:", Assert.IsType<NotSupportedException>(result.Exception).Message);
             Assert.Contains("IDX11403:", Assert.Throws<NotSupportedException>(() => handler.ValidateToken(reader, parameters, out _)).Message);
@@ -109,7 +111,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml.Tests
             descriptor.SecondarySigningCredentials = descriptor.SigningCredentials;
 
             // Act / Assert
-            Assert.Contains("IDX11403:", Assert.Throws<NotSupportedException>(() => handler.CreateToken(descriptor)).Message);
+            var exception = Assert.Throws<NotSupportedException>(() => handler.CreateToken(descriptor));
+            Assert.Contains("IDX11403:", exception.Message);
+            Assert.Contains("SAML 1.1", exception.Message);
+            Assert.DoesNotContain("Saml2SecurityTokenHandler", exception.Message);
             Assert.Contains("IDX11403:", Assert.Throws<NotSupportedException>(() => handler.CreateToken(descriptor, null)).Message);
         }
 
