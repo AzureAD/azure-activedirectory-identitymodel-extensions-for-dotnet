@@ -1,7 +1,6 @@
 #nullable enable
 Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping
 const Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping.UnknownClaimPrefix = "cwt_claim_" -> string!
-Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Message.get -> System.Security.Cryptography.Cose.CoseSign1Message!
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.GetClaims(string! issuer) -> System.Collections.Generic.IEnumerable<System.Security.Claims.Claim!>!
 static Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Read(string! encodedToken) -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken!
 static Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping.GetClaimName(long label, out bool isKnown) -> string!
@@ -21,9 +20,6 @@ Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.S
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.CoseAlgorithm.get -> int
 Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader
 Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope
-Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.Envelope(System.Security.Cryptography.Cose.CoseSign1Message! message, byte[]! payload, string! algorithm, int coseAlgorithm, string! keyId) -> void
-Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.Message.get -> System.Security.Cryptography.Cose.CoseSign1Message!
-Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.Payload.get -> byte[]!
 Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.Algorithm.get -> string!
 Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.CoseAlgorithm.get -> int
 Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.KeyId.get -> string!
@@ -32,7 +28,6 @@ static Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.CreateSignatureInpu
 static Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.RequireEnd(System.Formats.Cbor.CborReader! reader) -> void
 const Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.MinimumRsaKeySizeInBits = 2048 -> int
 Microsoft.IdentityModel.CborWebTokens.MicrosoftCwtClaimsProfile
-static Microsoft.IdentityModel.CborWebTokens.MicrosoftCwtClaimsProfile.ReadClaims(byte[]! payload) -> System.Collections.Generic.Dictionary<string!, object!>!
 static Microsoft.IdentityModel.CborWebTokens.MicrosoftCwtClaimsProfile.ReadSecondarySignatureProof(System.ReadOnlyMemory<byte> protectedHeaders, System.ReadOnlyMemory<byte> payload) -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof!
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.BinaryAio
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.BinaryAio.BinaryAio(byte[]! bytes, string! text) -> void
@@ -42,3 +37,11 @@ Microsoft.IdentityModel.CborWebTokens.CwtValidationPolicy.CreateValidationParame
 Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.TryGetSecondarySignature(out System.ReadOnlyMemory<byte> signingInput, out System.ReadOnlyMemory<byte> signature) -> bool
 Microsoft.IdentityModel.CborWebTokens.CwtValidationPolicy.SecondarySignatureValidationParameters.get -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters?
 Microsoft.IdentityModel.CborWebTokens.CwtValidationPolicy.SecondarySignatureValidationParameters.set -> void
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.ProtectedHeaders.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Payload.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Signature.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.Envelope(System.ReadOnlyMemory<byte> protectedHeaders, System.ReadOnlyMemory<byte> payload, System.ReadOnlyMemory<byte> signature, string! algorithm, int coseAlgorithm, string! keyId) -> void
+Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.ProtectedHeaders.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.Payload.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.CoseSign1Reader.Envelope.Signature.get -> System.ReadOnlyMemory<byte>
+static Microsoft.IdentityModel.CborWebTokens.MicrosoftCwtClaimsProfile.ReadClaims(System.ReadOnlyMemory<byte> payload) -> System.Collections.Generic.Dictionary<string!, object!>!
