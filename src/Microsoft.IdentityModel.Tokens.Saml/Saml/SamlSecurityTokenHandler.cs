@@ -498,6 +498,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml
         /// <param name="tokenDescriptor">The <see cref="SecurityTokenDescriptor"/> that has creation information.</param>
         /// <returns>A <see cref="SecurityToken"/> instance.</returns>
         /// <exception cref="ArgumentNullException">If <paramref name="tokenDescriptor"/> is null.</exception>
+        /// <exception cref="NotSupportedException"><see cref="SecurityTokenDescriptor.SecondarySigningCredentials"/> is set. Secondary signatures require <see cref="Saml2.Saml2SecurityTokenHandler"/>.</exception>
         public override SecurityToken CreateToken(SecurityTokenDescriptor tokenDescriptor)
         {
             return CreateToken(tokenDescriptor, null);
@@ -510,10 +511,15 @@ namespace Microsoft.IdentityModel.Tokens.Saml
         /// <param name="authenticationInformation">additional information for creating the <see cref="SamlAuthenticationStatement"/>.</param>
         /// <returns>A <see cref="SecurityToken"/> instance.</returns>
         /// <exception cref="ArgumentNullException">If <paramref name="tokenDescriptor"/> is null.</exception>
+        /// <exception cref="NotSupportedException"><see cref="SecurityTokenDescriptor.SecondarySigningCredentials"/> is set. Secondary signatures require <see cref="Saml2.Saml2SecurityTokenHandler"/>.</exception>
         public virtual SecurityToken CreateToken(SecurityTokenDescriptor tokenDescriptor, AuthenticationInformation authenticationInformation)
         {
             if (null == tokenDescriptor)
                 throw LogArgumentNullException(nameof(tokenDescriptor));
+
+            if (tokenDescriptor.SecondarySigningCredentials is not null)
+                throw LogExceptionMessage(new NotSupportedException(FormatInvariant(
+                    LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(SecurityTokenDescriptor.SecondarySigningCredentials)))));
 
             var statements = CreateStatements(tokenDescriptor, authenticationInformation);
             var conditions = CreateConditions(tokenDescriptor);
@@ -1180,6 +1186,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml
         /// <exception cref="ArgumentNullException">if <paramref name="reader"/> is null.</exception>
         /// <exception cref="ArgumentNullException">if <paramref name="validationParameters"/> is null.</exception>
         /// <exception cref="SecurityTokenValidationException">if <see cref="ReadSamlToken(XmlReader)"/> returns null."</exception>
+        /// <exception cref="NotSupportedException"><see cref="TokenValidationParameters.SecondarySignatureValidationParameters"/> is set. Secondary signatures require <see cref="Saml2.Saml2SecurityTokenHandler"/>.</exception>
         public override ClaimsPrincipal ValidateToken(XmlReader reader, TokenValidationParameters validationParameters, out SecurityToken validatedToken)
         {
             if (reader == null)
@@ -1187,6 +1194,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml
 
             if (validationParameters == null)
                 throw LogArgumentNullException(nameof(validationParameters));
+
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+                throw LogExceptionMessage(new NotSupportedException(FormatInvariant(
+                    LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(TokenValidationParameters.SecondarySignatureValidationParameters)))));
 
             validationParameters = SamlTokenUtilities.PopulateValidationParametersWithCurrentConfigurationAsync(validationParameters).ConfigureAwait(false).GetAwaiter()
                 .GetResult();
@@ -1211,6 +1222,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml
 
                 if (validationParameters == null)
                     throw LogArgumentNullException(nameof(validationParameters));
+
+                if (validationParameters.SecondarySignatureValidationParameters is not null)
+                    throw LogExceptionMessage(new NotSupportedException(FormatInvariant(
+                        LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(TokenValidationParameters.SecondarySignatureValidationParameters)))));
 
                 if (token.Length > MaximumTokenSizeInBytes)
                     throw LogExceptionMessage(new ArgumentException(FormatInvariant(TokenLogMessages.IDX10209, LogHelper.MarkAsNonPII(token.Length), LogHelper.MarkAsNonPII(MaximumTokenSizeInBytes))));
@@ -1250,6 +1265,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml
         /// <exception cref="ArgumentNullException">if <paramref name="token"/> is null or whitespace.</exception>
         /// <exception cref="ArgumentNullException">if <paramref name="validationParameters"/> is null.</exception>
         /// <exception cref="ArgumentException">if 'securityToken.Length' is greater than <see cref="TokenHandler.MaximumTokenSizeInBytes"/>.</exception>
+        /// <exception cref="NotSupportedException"><see cref="TokenValidationParameters.SecondarySignatureValidationParameters"/> is set. Secondary signatures require <see cref="Saml2.Saml2SecurityTokenHandler"/>.</exception>
         public override ClaimsPrincipal ValidateToken(string token, TokenValidationParameters validationParameters, out SecurityToken validatedToken)
         {
             if (string.IsNullOrWhiteSpace(token))
@@ -1257,6 +1273,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml
 
             if (validationParameters == null)
                 throw LogArgumentNullException(nameof(validationParameters));
+
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+                throw LogExceptionMessage(new NotSupportedException(FormatInvariant(
+                    LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(TokenValidationParameters.SecondarySignatureValidationParameters)))));
 
             if (token.Length > MaximumTokenSizeInBytes)
                 throw LogExceptionMessage(new ArgumentException(FormatInvariant(TokenLogMessages.IDX10209, LogHelper.MarkAsNonPII(token.Length), LogHelper.MarkAsNonPII(MaximumTokenSizeInBytes))));

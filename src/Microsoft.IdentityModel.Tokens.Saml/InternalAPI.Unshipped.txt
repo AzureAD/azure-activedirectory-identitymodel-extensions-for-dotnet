@@ -34,3 +34,4 @@ static Microsoft.IdentityModel.Tokens.Saml2.Saml2SecondarySignature.Validate(Mic
 static Microsoft.IdentityModel.Tokens.Saml.SamlTokenUtilities.PopulateValidationParametersWithConfiguration(Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters, Microsoft.IdentityModel.Tokens.BaseConfiguration configuration) -> Microsoft.IdentityModel.Tokens.TokenValidationParameters
 static Microsoft.IdentityModel.Tokens.Saml2.Saml2SecondarySignature.ComputeDigest(byte[] canonicalBytes, int[] boundaries) -> byte[]
 static Microsoft.IdentityModel.Tokens.Saml2.Saml2SecondarySignature.LoadCanonical(byte[] canonicalBytes, int maximumSize, out int[] boundaries) -> System.Xml.XmlDocument
+const Microsoft.IdentityModel.Tokens.Saml.LogMessages.IDX11403 = "IDX11403: SamlSecurityTokenHandler does not support '{0}'. Use Saml2SecurityTokenHandler for secondary signatures." -> string

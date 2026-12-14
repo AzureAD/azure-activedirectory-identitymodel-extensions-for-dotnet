@@ -41,6 +41,7 @@ namespace System.IdentityModel.Tokens.Jwt
         internal const string IDX12740 = "IDX12740: JWT has five segments but is not in proper JWE format.";
         internal const string IDX12741 = "IDX12741: JWT must have three segments (JWS) or five segments (JWE).";
         internal const string IDX12742 = "IDX12742: ''{0}' cannot contain the following claims: '{1}'. These values are added by default (if necessary) during security token creation.";
+        internal const string IDX12743 = "IDX12743: JwtSecurityTokenHandler does not support '{0}'. Use JsonWebTokenHandler for secondary signatures.";
 #pragma warning restore 1591
     }
 }

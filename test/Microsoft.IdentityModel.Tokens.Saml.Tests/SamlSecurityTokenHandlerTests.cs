@@ -12,6 +12,7 @@ using System.Xml;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.WsFederation;
 using Microsoft.IdentityModel.TestUtils;
+using Microsoft.IdentityModel.Tokens.Experimental;
 using Microsoft.IdentityModel.Xml;
 using Xunit;
 
@@ -24,6 +25,94 @@ namespace Microsoft.IdentityModel.Tokens.Saml.Tests
     /// </summary>
     public partial class SamlSecurityTokenHandlerTests
     {
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SecondarySignatureValidationParameters_AreNotSupported(bool requireSignature)
+        {
+            // Arrange
+            var handler = new SamlSecurityTokenHandler();
+            var descriptor = Default.SecurityTokenDescriptor(
+                null,
+                new SigningCredentials(KeyingMaterial.X509SecurityKeySelfSigned2048_SHA256, SecurityAlgorithms.RsaSha256Signature, SecurityAlgorithms.Sha256Digest),
+                Default.SamlClaims);
+            string token = handler.WriteToken(handler.CreateToken(descriptor));
+            var parameters = new TokenValidationParameters
+            {
+                ValidAudience = Default.Audience,
+                ValidIssuer = Default.Issuer,
+                IssuerSigningKey = descriptor.SigningCredentials.Key
+            };
+            Assert.NotNull(handler.ValidateToken(token, parameters, out _));
+            Assert.True((await handler.ValidateTokenAsync(token, parameters)).IsValid);
+            using (var baselineReader = XmlReader.Create(new StringReader(token)))
+                Assert.NotNull(handler.ValidateToken(baselineReader, parameters, out _));
+
+            parameters.SecondarySignatureValidationParameters = new SecondarySignatureValidationParameters
+            {
+                RequireSignature = requireSignature
+            };
+
+            // Act
+            var exception = Assert.Throws<NotSupportedException>(() => handler.ValidateToken(token, parameters, out _));
+            var result = await handler.ValidateTokenAsync(token, parameters);
+            using var reader = XmlReader.Create(new StringReader(token));
+
+            // Assert
+            Assert.Contains("IDX11403:", exception.Message);
+            Assert.False(result.IsValid);
+            Assert.Contains("IDX11403:", Assert.IsType<NotSupportedException>(result.Exception).Message);
+            Assert.Contains("IDX11403:", Assert.Throws<NotSupportedException>(() => handler.ValidateToken(reader, parameters, out _)).Message);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SecondarySignatureValidationParameters_ResultBasedValidationRejectsSettings(bool requireSignature)
+        {
+            // Arrange
+            var handler = new SamlSecurityTokenHandler();
+            var descriptor = Default.SecurityTokenDescriptor(
+                null,
+                new SigningCredentials(KeyingMaterial.X509SecurityKeySelfSigned2048_SHA256, SecurityAlgorithms.RsaSha256Signature, SecurityAlgorithms.Sha256Digest),
+                Default.SamlClaims);
+            string token = handler.WriteToken(handler.CreateToken(descriptor));
+            var parameters = ValidationUtils.CreateValidationParameters(
+                audiences: [Default.Audience], issuers: [Default.Issuer], signingKeys: [descriptor.SigningCredentials.Key]);
+            var resultHandler = (IResultBasedValidation)handler;
+            Assert.True((await resultHandler.ValidateTokenAsync(token, parameters, new CallContext())).Succeeded);
+            parameters.SecondarySignatureValidationParameters = new SecondarySignatureValidationParameters
+            {
+                RequireSignature = requireSignature
+            };
+
+            // Act
+            var result = await resultHandler.ValidateTokenAsync(token, parameters, new CallContext());
+            var preread = await resultHandler.ValidateTokenAsync(handler.ReadToken(token), parameters, new CallContext());
+
+            // Assert
+            Assert.False(result.Succeeded);
+            Assert.Contains("IDX11403:", result.Error.Message);
+            Assert.False(preread.Succeeded);
+            Assert.Contains("IDX11403:", preread.Error.Message);
+        }
+
+        [Fact]
+        public void SecondarySigningCredentials_AreNotSupported()
+        {
+            // Arrange
+            var handler = new SamlSecurityTokenHandler();
+            var descriptor = Default.SecurityTokenDescriptor(
+                null,
+                new SigningCredentials(KeyingMaterial.X509SecurityKeySelfSigned2048_SHA256, SecurityAlgorithms.RsaSha256Signature, SecurityAlgorithms.Sha256Digest),
+                Default.SamlClaims);
+            descriptor.SecondarySigningCredentials = descriptor.SigningCredentials;
+
+            // Act / Assert
+            Assert.Contains("IDX11403:", Assert.Throws<NotSupportedException>(() => handler.CreateToken(descriptor)).Message);
+            Assert.Contains("IDX11403:", Assert.Throws<NotSupportedException>(() => handler.CreateToken(descriptor, null)).Message);
+        }
+
         [Fact]
         public void Constructors()
         {
