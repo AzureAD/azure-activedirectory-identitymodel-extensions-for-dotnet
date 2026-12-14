@@ -1532,11 +1532,22 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             if (assertion == null)
                 throw LogArgumentNullException(nameof(assertion));
 
+            if (assertion.SecondarySigningCredentials != null)
+            {
+                Saml2SecondarySignature.Write(writer, assertion, this, DSigSerializer);
+                return;
+            }
+
+            WriteAssertionCore(writer, assertion, true);
+        }
+
+        internal void WriteAssertionCore(XmlWriter writer, Saml2Assertion assertion, bool sign)
+        {
             // Wrap the writer if necessary for a signature
             // We do not dispose this writer, since as a delegating writer it would
             // dispose the inner writer, which we don't properly own.
             EnvelopedSignatureWriter signatureWriter = null;
-            if (assertion.SigningCredentials != null)
+            if (sign && assertion.SigningCredentials != null)
                 writer = signatureWriter = new EnvelopedSignatureWriter(writer, assertion.SigningCredentials, assertion.Id.Value, assertion.InclusiveNamespacesPrefixList) { DSigSerializer = DSigSerializer };
 
             if (assertion.Subject == null)

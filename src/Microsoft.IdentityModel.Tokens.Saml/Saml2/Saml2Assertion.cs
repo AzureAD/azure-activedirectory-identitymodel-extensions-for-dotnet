@@ -177,5 +177,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
         }
 
         internal XmlTokenStream XmlTokenStream { get; set; }
+
+        internal SigningCredentials SecondarySigningCredentials { get; set; }
     }
 }

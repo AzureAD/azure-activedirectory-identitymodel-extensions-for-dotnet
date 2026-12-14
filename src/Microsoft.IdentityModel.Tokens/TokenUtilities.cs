@@ -280,7 +280,7 @@ namespace Microsoft.IdentityModel.Tokens
         }
 
         /// <summary>
-        /// Check whether the given exception type is recoverable by LKG.
+        /// Check whether configuration recovery may repair the given exception.
         /// Decryption error is only recoverable, if the configuration has decryption keys in it.
         /// </summary>
         /// <param name="exception">The exception to check.</param>
@@ -288,10 +288,21 @@ namespace Microsoft.IdentityModel.Tokens
         /// <returns><c>true</c> if the exception is certain types of exceptions otherwise, <c>false</c>.</returns>
         internal static bool IsRecoverableException(Exception exception, bool configContainsDecryptionKeys)
         {
+            if (exception is SecurityTokenException { ValidationError.IsConfigurationIndependent: true })
+                return false;
+
             return exception is SecurityTokenInvalidSignatureException
                   || exception is SecurityTokenInvalidIssuerException
                   || exception is SecurityTokenSignatureKeyNotFoundException
                   || (exception is SecurityTokenDecryptionFailedException && configContainsDecryptionKeys);
+        }
+
+        internal static bool IsRecoverableSecondarySignatureConfiguration(
+            string keyId, BaseConfiguration currentConfiguration, BaseConfiguration lkgConfiguration)
+        {
+            // Full token validation still runs; any matching candidate in a distinct snapshot may repair the failure.
+            return !ReferenceEquals(currentConfiguration, lkgConfiguration)
+                && lkgConfiguration.SigningKeys.Any(key => string.Equals(key.KeyId, keyId, StringComparison.Ordinal));
         }
 
         /// <summary>
@@ -350,6 +361,15 @@ namespace Microsoft.IdentityModel.Tokens
                 exceptionType == typeof(SecurityTokenInvalidIssuerException) ||
                 exceptionType == typeof(SecurityTokenSignatureKeyNotFoundException) ||
                 (exceptionType == typeof(SecurityTokenDecryptionFailedException) && configContainsDecryptionKeys);
+        }
+
+        /// <summary>
+        /// Check configuration-recovery eligibility using the failure category and the specific error.
+        /// </summary>
+        internal static bool IsRecoverableValidationError(ValidationError validationError, bool configContainsDecryptionKeys)
+        {
+            return !validationError.IsConfigurationIndependent
+                && IsRecoverableFailureType(validationError.FailureType, configContainsDecryptionKeys);
         }
 
         /// <summary>

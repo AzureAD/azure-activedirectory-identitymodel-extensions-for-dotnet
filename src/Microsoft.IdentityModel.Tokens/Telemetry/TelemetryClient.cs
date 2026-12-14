@@ -59,6 +59,9 @@ namespace Microsoft.IdentityModel.Telemetry
         /// <param name="algorithm">The signature algorithm used (e.g., RS256, ES256, HS256).</param>
         /// <param name="key">The security key used for signature validation.</param>
         public void IncrementSignatureValidationCounter(string errorType, string issuer, string algorithm, SecurityKey key)
+            => IncrementSignatureValidationCounter(errorType, issuer, algorithm, key, false);
+
+        public void IncrementSignatureValidationCounter(string errorType, string issuer, string algorithm, SecurityKey key, bool isSecondary)
         {
             var tagList = new TagList()
             {
@@ -66,7 +69,8 @@ namespace Microsoft.IdentityModel.Telemetry
                 { TelemetryConstants.AlgorithmTag, CryptoTelemetry.GetKnownAlgorithmFamilyOrOther(algorithm) },
                 { TelemetryConstants.KeyAlgorithmTag, CryptoTelemetry.GetKeyAlgorithmId(key) },
                 { TelemetryConstants.IssuerTag, CryptoTelemetry.GetTrackedIssuerOrOther(issuer) },
-                { TelemetryConstants.ErrorTag, errorType }
+                { TelemetryConstants.ErrorTag, errorType },
+                { TelemetryConstants.SignatureTypeTag, isSecondary ? TelemetryConstants.SecondarySignature : TelemetryConstants.PrimarySignature }
             };
 
             TelemetryDataRecorder.IncrementSignatureValidationCounter(tagList);

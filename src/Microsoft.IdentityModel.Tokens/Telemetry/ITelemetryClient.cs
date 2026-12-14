@@ -49,6 +49,13 @@ namespace Microsoft.IdentityModel.Telemetry
             string algorithm,
             SecurityKey key);
 
+        internal void IncrementSignatureValidationCounter(
+            string errorType,
+            string issuer,
+            string algorithm,
+            SecurityKey key,
+            bool isSecondary);
+
         [Obsolete("Use LogConfigurationRetrievalDuration(metadataAddress, operationStatus, configurationSource) instead.", false)]
         [EditorBrowsable(EditorBrowsableState.Never)]
         internal void LogConfigurationRetrievalDuration(
