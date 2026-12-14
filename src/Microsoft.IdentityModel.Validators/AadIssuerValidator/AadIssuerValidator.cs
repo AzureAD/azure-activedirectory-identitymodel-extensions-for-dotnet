@@ -561,7 +561,7 @@ namespace Microsoft.IdentityModel.Validators
         /// <summary>Gets the tenant ID from a token.</summary>
         /// <param name="securityToken">A JWT token.</param>
         /// <returns>A string containing the tenant ID, if found or <see cref="string.Empty"/>.</returns>
-        /// <remarks>Only <see cref="JwtSecurityToken"/> and <see cref="JsonWebToken"/> are acceptable types.</remarks>
+        /// <remarks><see cref="JwtSecurityToken"/>, <see cref="JsonWebToken"/> and tokens that expose their payload claims, such as CWT, are acceptable types.</remarks>
         internal static string GetTenantIdFromToken(SecurityToken securityToken)
         {
             if (securityToken is JwtSecurityToken jwtSecurityToken)
@@ -586,6 +586,18 @@ namespace Microsoft.IdentityModel.Validators
 
                 // Since B2C doesn't have "tid" as default, get it from issuer
                 return GetTenantIdFromIss(jsonWebToken.Issuer);
+            }
+
+            // Other token formats, such as CWT, that expose their payload claims.
+            if (securityToken is ITokenPayloadReader payloadReader)
+            {
+                if (payloadReader.TryGetPayloadValue(AadIssuerValidatorConstants.Tid, out string tid))
+                    return tid;
+
+                if (payloadReader.TryGetPayloadValue(AadIssuerValidatorConstants.TenantId, out string tenantId))
+                    return tenantId;
+
+                return GetTenantIdFromIss(securityToken.Issuer);
             }
 
             return string.Empty;

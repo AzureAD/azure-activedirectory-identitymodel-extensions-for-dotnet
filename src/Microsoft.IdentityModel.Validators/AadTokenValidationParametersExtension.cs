@@ -212,6 +212,15 @@ namespace Microsoft.IdentityModel.Validators
 
                     return string.Empty;
 
+                case ITokenPayloadReader payloadReader:
+                    if (payloadReader.TryGetPayloadValue<string>(AadIssuerValidatorConstants.Tid, out string payloadTid))
+                    {
+                        EnforceSingleClaimCaseInsensitive(payloadReader.PayloadClaimNames, AadIssuerValidatorConstants.Tid);
+                        return payloadTid;
+                    }
+
+                    return string.Empty;
+
                 default:
                     throw LogHelper.LogExceptionMessage(new SecurityTokenInvalidIssuerException(LogMessages.IDX40010));
             }
