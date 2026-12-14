@@ -15,7 +15,7 @@ using Microsoft.IdentityModel.Telemetry;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.IdentityModel.Tokens.Experimental;
 
-namespace Microsoft.IdentityModel.CborWebTokens;
+namespace Microsoft.IdentityModel.CborWebTokens.Experimental;
 
 /// <summary>Reads and validates the experimental COSE_Sign1 CWT profile.</summary>
 /// <remarks>
@@ -30,7 +30,7 @@ namespace Microsoft.IdentityModel.CborWebTokens;
 /// RSA or ML-DSA object (for example with <c>ImportParameters</c> or <c>GenerateKey</c>).
 /// The handler remembers the curve of each <see cref="System.Security.Cryptography.ECDsa"/> object that it checks.
 /// </remarks>
-public sealed class CwtTokenHandler : TokenHandler
+internal sealed class CwtTokenHandler : TokenHandler
 {
     /// <summary>Initializes a handler with the experimental encoded-token size limit.</summary>
     public CwtTokenHandler()

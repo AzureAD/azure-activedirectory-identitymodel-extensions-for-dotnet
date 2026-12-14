@@ -5,6 +5,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.IdentityModel.CborWebTokens.Experimental;
 
 namespace Microsoft.IdentityModel.CborWebTokens.Tests;
 

@@ -18,6 +18,7 @@ using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.IdentityModel.Tokens.Experimental;
 using Xunit;
+using Microsoft.IdentityModel.CborWebTokens.Experimental;
 
 namespace Microsoft.IdentityModel.CborWebTokens.Tests;
 

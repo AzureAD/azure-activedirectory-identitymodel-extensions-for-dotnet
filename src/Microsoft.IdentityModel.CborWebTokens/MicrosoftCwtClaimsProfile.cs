@@ -9,7 +9,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
 
-namespace Microsoft.IdentityModel.CborWebTokens;
+namespace Microsoft.IdentityModel.CborWebTokens.Experimental;
 
 // The Microsoft claims profile: claim label aliases, UUID, IP and aio conversion, array bounds, ext_map flattening and
 // the secondary-signature claims. CoseSign1Reader handles the COSE envelope; this class handles only the payload.

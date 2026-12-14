@@ -3,7 +3,7 @@
 
 using System.Collections.Generic;
 
-namespace Microsoft.IdentityModel.Tokens
+namespace Microsoft.IdentityModel.Tokens.Experimental
 {
     /// <summary>
     /// Gives format-independent read access to the payload claims of a token,

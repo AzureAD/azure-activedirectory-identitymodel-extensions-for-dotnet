@@ -5,7 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 
-namespace Microsoft.IdentityModel.CborWebTokens;
+namespace Microsoft.IdentityModel.CborWebTokens.Experimental;
 
 internal static class CwtClaimTypeMapping
 {

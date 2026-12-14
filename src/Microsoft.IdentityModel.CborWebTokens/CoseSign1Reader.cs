@@ -8,7 +8,7 @@ using System.Buffers.Text;
 using System.Formats.Cbor;
 using Microsoft.IdentityModel.Tokens;
 
-namespace Microsoft.IdentityModel.CborWebTokens;
+namespace Microsoft.IdentityModel.CborWebTokens.Experimental;
 
 // The COSE_Sign1 wire format: transport encoding, tags, protected headers, the signature length and the original
 // COSE bytes. It does not interpret the claims payload; MicrosoftCwtClaimsProfile does that.
