@@ -318,6 +318,7 @@ namespace System.IdentityModel.Tokens.Jwt
         /// <para>If <see cref="SecurityTokenDescriptor.SigningCredentials"/> is provided then a JWS will be created.</para>
         /// <para>If both are provided then a JWE with an embedded JWS will be created.</para>
         /// </remarks>
+        /// <exception cref="NotSupportedException"><see cref="SecurityTokenDescriptor.SecondarySigningCredentials"/> is set. Use <see cref="JsonWebTokenHandler"/> for secondary signatures.</exception>
         public virtual string CreateEncodedJwt(SecurityTokenDescriptor tokenDescriptor)
         {
             if (tokenDescriptor == null)
@@ -445,6 +446,7 @@ namespace System.IdentityModel.Tokens.Jwt
         /// </summary>
         /// <param name="tokenDescriptor"> A <see cref="SecurityTokenDescriptor"/> that contains details of contents of the token.</param>
         /// <remarks><see cref="SecurityTokenDescriptor.SigningCredentials"/> is used to sign <see cref="JwtSecurityToken.RawData"/>.</remarks>
+        /// <exception cref="NotSupportedException"><see cref="SecurityTokenDescriptor.SecondarySigningCredentials"/> is set. Use <see cref="JsonWebTokenHandler"/> for secondary signatures.</exception>
         public virtual JwtSecurityToken CreateJwtSecurityToken(SecurityTokenDescriptor tokenDescriptor)
         {
             if (tokenDescriptor == null)
@@ -580,6 +582,7 @@ namespace System.IdentityModel.Tokens.Jwt
         /// </summary>
         /// <param name="tokenDescriptor"> A <see cref="SecurityTokenDescriptor"/> that contains details of contents of the token.</param>
         /// <remarks><see cref="SecurityTokenDescriptor.SigningCredentials"/> is used to sign <see cref="JwtSecurityToken.RawData"/>.</remarks>
+        /// <exception cref="NotSupportedException"><see cref="SecurityTokenDescriptor.SecondarySigningCredentials"/> is set. Use <see cref="JsonWebTokenHandler"/> for secondary signatures.</exception>
         public override SecurityToken CreateToken(SecurityTokenDescriptor tokenDescriptor)
         {
             if (tokenDescriptor == null)
@@ -590,6 +593,10 @@ namespace System.IdentityModel.Tokens.Jwt
 
         private JwtSecurityToken CreateJwtSecurityTokenPrivate(SecurityTokenDescriptor tokenDescriptor)
         {
+            if (tokenDescriptor.SecondarySigningCredentials is not null)
+                throw LogHelper.LogExceptionMessage(new NotSupportedException(LogHelper.FormatInvariant(
+                    LogMessages.IDX12743, LogHelper.MarkAsNonPII(nameof(SecurityTokenDescriptor.SecondarySigningCredentials)))));
+
             DateTime? expires = tokenDescriptor.Expires;
             DateTime? issuedAt = tokenDescriptor.IssuedAt;
             DateTime? notBefore = tokenDescriptor.NotBefore;
@@ -813,6 +820,7 @@ namespace System.IdentityModel.Tokens.Jwt
         /// <remarks>
         /// Many of the exceptions listed above are not thrown directly from this method. See <see cref="Validators"/> to examine the call graph.
         /// </remarks>
+        /// <exception cref="NotSupportedException"><see cref="TokenValidationParameters.SecondarySignatureValidationParameters"/> is set. Use <see cref="JsonWebTokenHandler"/> for secondary signatures.</exception>
         public override ClaimsPrincipal ValidateToken(string token, TokenValidationParameters validationParameters, out SecurityToken validatedToken)
         {
             if (string.IsNullOrWhiteSpace(token))
@@ -820,6 +828,10 @@ namespace System.IdentityModel.Tokens.Jwt
 
             if (validationParameters == null)
                 throw LogHelper.LogArgumentNullException(nameof(validationParameters));
+
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+                throw LogHelper.LogExceptionMessage(new NotSupportedException(LogHelper.FormatInvariant(
+                    LogMessages.IDX12743, LogHelper.MarkAsNonPII(nameof(TokenValidationParameters.SecondarySignatureValidationParameters)))));
 
             if (token.Length > MaximumTokenSizeInBytes)
                 throw LogHelper.LogExceptionMessage(new ArgumentException(LogHelper.FormatInvariant(TokenLogMessages.IDX10209, LogHelper.MarkAsNonPII(token.Length), LogHelper.MarkAsNonPII(MaximumTokenSizeInBytes))));
