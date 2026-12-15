@@ -34,11 +34,14 @@ namespace Microsoft.IdentityModel.Benchmarks
             [SecurityAlgorithms.EcdsaSha256] = -7,
             [SecurityAlgorithms.RsaSsaPssSha256] = -37,
             [SecurityAlgorithms.RsaSha256] = -257,
+            [SecurityAlgorithms.MlDsa44] = -48,
+            [SecurityAlgorithms.MlDsa65] = -49,
+            [SecurityAlgorithms.MlDsa87] = -50,
         };
 
         private readonly JsonWebTokenHandler _jwtHandler = new();
         private readonly CwtTokenHandler _cwtHandler = new();
-        private AsymmetricAlgorithm _privateKey;
+        private IDisposable _privateKey;
         private string _jwt;
         private string _cwt;
         private TokenValidationParameters _steadyState;
@@ -46,8 +49,11 @@ namespace Microsoft.IdentityModel.Benchmarks
         private TokenValidationParameters _lastKnownGood;
         private CwtValidationPolicy _policy;
 
-        [Params(SecurityAlgorithms.EcdsaSha256, SecurityAlgorithms.RsaSsaPssSha256, SecurityAlgorithms.RsaSha256)]
-        public string Algorithm { get; set; }
+        // Algorithm, with the RSA modulus size where it applies. ML-DSA needs platform support (MLDsa.IsSupported).
+        [Params("ES256", "RS256-2048", "RS256-4096", "PS256-2048", "PS256-4096", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87")]
+        public string Key { get; set; }
+
+        private string Algorithm => Key.StartsWith("ML-DSA", StringComparison.Ordinal) ? Key : Key.Split('-')[0];
 
         // 200 is the Entra limit for the JWT groups claim before a group overage claim replaces it.
         [Params(0, 200)]
@@ -67,9 +73,28 @@ namespace Microsoft.IdentityModel.Benchmarks
                 signingKey = new ECDsaSecurityKey(ecdsa) { KeyId = KeyId };
                 verificationKey = new ECDsaSecurityKey(ECDsa.Create(ecdsa.ExportParameters(false))) { KeyId = KeyId };
             }
+            else if (Algorithm.StartsWith("ML-DSA", StringComparison.Ordinal))
+            {
+                if (!MLDsa.IsSupported)
+                    throw new PlatformNotSupportedException("ML-DSA is not supported on this platform.");
+
+                var parameterSet = Algorithm switch
+                {
+                    SecurityAlgorithms.MlDsa44 => MLDsaAlgorithm.MLDsa44,
+                    SecurityAlgorithms.MlDsa65 => MLDsaAlgorithm.MLDsa65,
+                    _ => MLDsaAlgorithm.MLDsa87,
+                };
+                var mlDsa = MLDsa.GenerateKey(parameterSet);
+                _privateKey = mlDsa;
+                signingKey = new MlDsaSecurityKey(mlDsa) { KeyId = KeyId };
+                verificationKey = new MlDsaSecurityKey(MLDsa.ImportMLDsaPublicKey(parameterSet, mlDsa.ExportMLDsaPublicKey()))
+                {
+                    KeyId = KeyId
+                };
+            }
             else
             {
-                var rsa = RSA.Create(2048);
+                var rsa = RSA.Create(int.Parse(Key.Split('-')[1], System.Globalization.CultureInfo.InvariantCulture));
                 _privateKey = rsa;
                 signingKey = new RsaSecurityKey(rsa) { KeyId = KeyId };
                 verificationKey = new RsaSecurityKey(rsa.ExportParameters(false)) { KeyId = KeyId };
@@ -95,7 +120,7 @@ namespace Microsoft.IdentityModel.Benchmarks
             _policy = new CwtValidationPolicy(Issuer, new[] { Audience }, new StaticConfigurationManager(current));
 
             Console.WriteLine(
-                $"// Encoded size, {Algorithm}, {GroupCount} groups: JWT {Encoding.ASCII.GetByteCount(_jwt)} bytes, " +
+                $"// Encoded size, {Key}, {GroupCount} groups: JWT {Encoding.ASCII.GetByteCount(_jwt)} bytes, " +
                 $"CWT {Encoding.ASCII.GetByteCount(_cwt)} bytes base64url, {Base64UrlEncoder.DecodeBytes(_cwt).Length} bytes binary.");
 
             if (!Jwt_SteadyState().GetAwaiter().GetResult() || !Cwt_SteadyState().GetAwaiter().GetResult()
