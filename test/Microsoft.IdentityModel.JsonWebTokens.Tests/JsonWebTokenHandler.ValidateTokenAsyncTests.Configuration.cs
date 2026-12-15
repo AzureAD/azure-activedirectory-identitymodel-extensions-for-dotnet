@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -197,7 +198,67 @@ public class JsonWebTokenHandlerConfigurationTests
         Assert.False(result.Succeeded);
         IssuerValidationError error = Assert.IsType<IssuerValidationError>(result.Error);
         Assert.Same(IssuerValidationFailure.ValidationFailed, error.FailureType);
+        parentConfigurationManager.Verify(manager => manager.RequestRefresh(), Times.Never);
+        parentConfigurationManager.Verify(
+            manager => manager.GetBaseConfigurationAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task ValidateTokenAsync_ActorFailureDoesNotTriggerParentRecovery(bool issuerFailure, bool encryptParent)
+    {
+        // Arrange
+        const string actorIssuer = "https://actor-issuer.example";
+        BaseConfiguration parentConfiguration = CreateConfiguration(Default.Issuer);
+        Mock<BaseConfigurationManager> parentConfigurationManager = CreateConfigurationManagerMock(parentConfiguration);
+        parentConfigurationManager.Object.UseLastKnownGoodConfiguration = true;
+        parentConfigurationManager.Object.LastKnownGoodConfiguration = parentConfiguration;
+        parentConfigurationManager
+            .SetupSequence(manager => manager.GetBaseConfigurationAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(parentConfiguration)
+            .ThrowsAsync(new InvalidOperationException("Parent metadata must not be retrieved again."));
+        parentConfigurationManager
+            .Setup(manager => manager.RequestRefresh())
+            .Throws(new InvalidOperationException("Parent metadata must not be refreshed."));
+        BaseConfiguration actorConfiguration = CreateConfiguration(
+            issuerFailure ? "https://other-actor-issuer.example" : actorIssuer);
+        Mock<BaseConfigurationManager> actorConfigurationManager = CreateConfigurationManagerMock(actorConfiguration);
+        ValidationParameters validationParameters = CreateValidationParameters(parentConfigurationManager.Object);
+        validationParameters.ValidateActor = true;
+        validationParameters.ActorValidationParameters = CreateValidationParameters(actorConfigurationManager.Object);
+        string actorToken = CreateToken(actorIssuer, KeyingMaterial.RsaSigningCreds_2048);
+        string parentToken = CreateTokenWithActor(actorToken, encryptParent);
+
+        // Act
+        ValidationResult<ValidatedToken, ValidationError> result = await new JsonWebTokenHandler().ValidateTokenAsync(
+            parentToken, validationParameters, new CallContext(), CancellationToken.None);
+
+        // Assert
+        Assert.False(result.Succeeded);
+        if (issuerFailure)
+        {
+            IssuerValidationError error = Assert.IsType<IssuerValidationError>(result.Error);
+            Assert.Same(IssuerValidationFailure.ValidationFailed, error.FailureType);
+        }
+        else
+        {
+            SignatureValidationError error = Assert.IsType<SignatureValidationError>(result.Error);
+            Assert.Same(SignatureValidationFailure.SigningKeyNotFound, error.FailureType);
+        }
+
+        Assert.False(validationParameters.RefreshBeforeValidation);
+        Assert.False(validationParameters.ValidateWithLKG);
+        parentConfigurationManager.Verify(manager => manager.RequestRefresh(), Times.Never);
+        parentConfigurationManager.Verify(
+            manager => manager.GetBaseConfigurationAsync(It.IsAny<CancellationToken>()), Times.Once);
+        actorConfigurationManager.Verify(manager => manager.RequestRefresh(), Times.Once);
+        actorConfigurationManager.Verify(
+            manager => manager.GetBaseConfigurationAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
     [Fact]
     public async Task ValidateTokenAsync_ActorRefreshUsesActorConfigurationManager()
     {
@@ -327,13 +388,14 @@ public class JsonWebTokenHandlerConfigurationTests
         });
     }
 
-    private static string CreateTokenWithActor(string actorToken)
+    private static string CreateTokenWithActor(string actorToken, bool encryptToken = false)
     {
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = Default.Issuer,
             Audience = Default.Audience,
             SigningCredentials = KeyingMaterial.DefaultSymmetricSigningCreds_256_Sha2,
+            EncryptingCredentials = encryptToken ? KeyingMaterial.DefaultSymmetricEncryptingCreds_Aes128_Sha2 : null,
             Claims = new Dictionary<string, object>
             {
                 { JwtRegisteredClaimNames.Actort, actorToken }

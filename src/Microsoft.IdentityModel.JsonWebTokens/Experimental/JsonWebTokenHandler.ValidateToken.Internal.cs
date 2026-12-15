@@ -361,7 +361,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     cancellationToken).ConfigureAwait(false);
 
                 if (!actorResult.Value.Succeeded)
+                {
+                    // The actor exhausted its own recovery; parent metadata cannot repair this error.
+                    actorResult.Value.Error!.IsConfigurationIndependent = true;
                     return actorResult.Value.Error!.AddCurrentStackFrame();
+                }
             }
 
             if (validationParameters.SecondarySignatureValidationParameters is not null)
