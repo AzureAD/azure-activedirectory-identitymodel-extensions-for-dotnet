@@ -1171,6 +1171,8 @@ public class CwtTokenHandlerTests
     [InlineData(2048, true)]
     [InlineData(3072, false)]
     [InlineData(3072, true)]
+    [InlineData(4096, false)]
+    [InlineData(4096, true)]
     public async Task Ps256Cwt_SignedByNativeCose_ValidatesWithTheMatchingRsaKey(int bits, bool outerTag)
     {
         // Arrange
