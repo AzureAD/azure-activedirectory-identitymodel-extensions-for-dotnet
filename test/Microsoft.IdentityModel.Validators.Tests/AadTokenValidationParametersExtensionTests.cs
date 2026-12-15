@@ -23,6 +23,221 @@ namespace Microsoft.IdentityModel.Validators.Tests
     [Collection(nameof(AadTokenValidationParametersExtensionTests))]
     public class AadTokenValidationParametersExtensionTests
     {
+        [Theory, MemberData(nameof(CloudInstanceCertificateLifetimeTestCases), DisableDiscoveryEnumeration = true)]
+        public void CloudInstanceValidationPreservesCertificateLifetime(
+            SigningKeyHelperOrder helperOrder,
+            bool useNotAfter,
+            int offsetMinutes,
+            bool validateIssuerSigningKey,
+            bool expectedValid)
+        {
+            // Arrange
+            var signingKey = KeyingMaterial.DefaultX509Key_2048;
+            var certificateBoundary = useNotAfter ? signingKey.Certificate.NotAfter : signingKey.Certificate.NotBefore;
+            var timeProvider = new MockTimeProvider(new DateTimeOffset(certificateBoundary.ToUniversalTime()).AddMinutes(offsetMinutes));
+            var configuration = CreateCloudInstanceConfiguration(signingKey);
+            var token = new JsonWebToken(Default.AsymmetricJws);
+            var tokenValidationParameters = new TokenValidationParameters
+            {
+                ValidateIssuerSigningKey = validateIssuerSigningKey,
+                ClockSkew = TimeSpan.FromMinutes(5),
+                TimeProvider = timeProvider
+            };
+            var validationParameters = new ValidationParameters
+            {
+                ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration),
+                ClockSkew = tokenValidationParameters.ClockSkew,
+                TimeProvider = timeProvider
+            };
+
+            if (helperOrder == SigningKeyHelperOrder.IssuerThenCloud)
+            {
+                tokenValidationParameters.EnableAadSigningKeyIssuerValidation();
+                validationParameters.EnableAadSigningKeyIssuerValidation();
+            }
+
+            tokenValidationParameters.EnableEntraIdSigningKeyCloudInstanceValidation();
+            validationParameters.EnableEntraIdSigningKeyCloudInstanceValidation();
+
+            if (helperOrder == SigningKeyHelperOrder.CloudThenIssuer)
+            {
+                tokenValidationParameters.EnableAadSigningKeyIssuerValidation();
+                validationParameters.EnableAadSigningKeyIssuerValidation();
+            }
+
+            // Act and assert
+            if (expectedValid)
+            {
+                Tokens.Validators.ValidateIssuerSecurityKey(signingKey, token, tokenValidationParameters, configuration);
+            }
+            else
+            {
+                var exception = Assert.Throws<SecurityTokenInvalidSigningKeyException>(() =>
+                    Tokens.Validators.ValidateIssuerSecurityKey(signingKey, token, tokenValidationParameters, configuration));
+                Assert.Same(signingKey, exception.SigningKey);
+            }
+
+            // Experimental validation always enforces certificate dates through its default validator.
+            var experimentalResult = validationParameters.SignatureKeyValidator.ValidateSignatureKey(
+                signingKey, token, validationParameters, new CallContext());
+            Assert.Equal(validateIssuerSigningKey && expectedValid, experimentalResult.Succeeded);
+            if (!experimentalResult.Succeeded)
+                Assert.IsType<SignatureKeyValidationError>(experimentalResult.Error);
+        }
+
+        public static TheoryData<SigningKeyHelperOrder, bool, int, bool, bool> CloudInstanceCertificateLifetimeTestCases()
+        {
+            var data = new TheoryData<SigningKeyHelperOrder, bool, int, bool, bool>();
+            foreach (var helperOrder in new[]
+            {
+                SigningKeyHelperOrder.CloudOnly,
+                SigningKeyHelperOrder.CloudThenIssuer,
+                SigningKeyHelperOrder.IssuerThenCloud
+            })
+            {
+                data.Add(helperOrder, false, -6, true, false);
+                data.Add(helperOrder, false, -5, true, true);
+                data.Add(helperOrder, false, 6, true, true);
+                data.Add(helperOrder, true, -6, true, true);
+                data.Add(helperOrder, true, 5, true, true);
+                data.Add(helperOrder, true, 6, true, false);
+                data.Add(helperOrder, false, -6, false, true);
+                data.Add(helperOrder, true, 6, false, true);
+            }
+
+            return data;
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void CloudInstanceValidationPreservesRejectingCustomValidator(bool usingConfiguration)
+        {
+            // Arrange
+            var signingKey = KeyingMaterial.DefaultX509Key_2048;
+            var configuration = CreateCloudInstanceConfiguration(signingKey);
+            var token = new JsonWebToken(Default.AsymmetricJws);
+            var validationParameters = new TokenValidationParameters();
+            bool validatorCalled = false;
+            if (usingConfiguration)
+                validationParameters.IssuerSigningKeyValidatorUsingConfiguration = (key, securityToken, parameters, config) =>
+                {
+                    validatorCalled = true;
+                    return false;
+                };
+            else
+                validationParameters.IssuerSigningKeyValidator = (key, securityToken, parameters) =>
+                {
+                    validatorCalled = true;
+                    return false;
+                };
+
+            validationParameters.EnableEntraIdSigningKeyCloudInstanceValidation();
+
+            // Act and assert
+            Assert.Throws<SecurityTokenInvalidSigningKeyException>(() =>
+                Tokens.Validators.ValidateIssuerSecurityKey(signingKey, token, validationParameters, configuration));
+            Assert.True(validatorCalled);
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void CloudInstanceValidationPreservesNullKeyPolicy(bool requireSignedTokens, bool validateIssuerSigningKey)
+        {
+            // Arrange
+            var validationParameters = new TokenValidationParameters
+            {
+                RequireSignedTokens = requireSignedTokens,
+                ValidateIssuerSigningKey = validateIssuerSigningKey
+            };
+            validationParameters.EnableEntraIdSigningKeyCloudInstanceValidation();
+
+            // Act and assert
+            if (requireSignedTokens && validateIssuerSigningKey)
+                Assert.Throws<ArgumentNullException>(() =>
+                    Tokens.Validators.ValidateIssuerSecurityKey(null, new JwtSecurityToken(), validationParameters, null));
+            else
+                Tokens.Validators.ValidateIssuerSecurityKey(null, new JwtSecurityToken(), validationParameters, null);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task CloudInstanceValidationPreservesCustomSignatureValidationWithoutSigningKey(bool usingConfiguration)
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            var signatureValidationParameters = new TokenValidationParameters
+            {
+                IssuerSigningKey = KeyingMaterial.DefaultX509Key_2048,
+                RequireSignedTokens = true,
+                ValidateIssuerSigningKey = false,
+                ValidateIssuer = false,
+                ValidateAudience = false,
+                ValidateLifetime = false
+            };
+            var validationParameters = signatureValidationParameters.Clone();
+            bool signatureValidated = false;
+
+            SecurityToken ValidateSignature(string encodedToken)
+            {
+                var result = handler.ValidateTokenAsync(encodedToken, signatureValidationParameters).GetAwaiter().GetResult();
+                Assert.True(result.IsValid, result.Exception?.ToString());
+                signatureValidated = true;
+                return new JsonWebToken(encodedToken);
+            }
+
+            if (usingConfiguration)
+                validationParameters.SignatureValidatorUsingConfiguration = (encodedToken, parameters, configuration) => ValidateSignature(encodedToken);
+            else
+                validationParameters.SignatureValidator = (encodedToken, parameters) => ValidateSignature(encodedToken);
+
+            validationParameters.EnableEntraIdSigningKeyCloudInstanceValidation();
+
+            // Act
+            var validationResult = await handler.ValidateTokenAsync(Default.AsymmetricJws, validationParameters);
+
+            // Assert
+            Assert.True(signatureValidated);
+            Assert.True(validationResult.IsValid, validationResult.Exception?.ToString());
+            Assert.Null(validationResult.SecurityToken.SigningKey);
+        }
+
+        [Fact]
+        public void CloudInstanceValidationRejectsCloudMismatchWhenSigningKeyValidationIsDisabled()
+        {
+            // Arrange
+            var signingKey = KeyingMaterial.DefaultX509Key_2048;
+            var configuration = CreateCloudInstanceConfiguration(signingKey);
+            configuration.AdditionalData["cloud_instance_name"] = "different-cloud";
+            var validationParameters = new TokenValidationParameters { ValidateIssuerSigningKey = false };
+            validationParameters.EnableEntraIdSigningKeyCloudInstanceValidation();
+
+            // Act and assert
+            Assert.Throws<SecurityTokenInvalidCloudInstanceException>(() =>
+                Tokens.Validators.ValidateIssuerSecurityKey(signingKey, new JsonWebToken(Default.AsymmetricJws), validationParameters, configuration));
+        }
+
+        private static OpenIdConnectConfiguration CreateCloudInstanceConfiguration(X509SecurityKey signingKey)
+        {
+            var configuration = new OpenIdConnectConfiguration { JsonWebKeySet = new JsonWebKeySet() };
+            var jsonWebKey = JsonWebKeyConverter.ConvertFromX509SecurityKey(signingKey);
+            jsonWebKey.AdditionalData.Add("cloud_instance_name", Default.CloudInstanceName);
+            configuration.JsonWebKeySet.Keys.Add(jsonWebKey);
+            configuration.AdditionalData.Add("cloud_instance_name", Default.CloudInstanceName);
+            return configuration;
+        }
+
+        public enum SigningKeyHelperOrder
+        {
+            CloudOnly,
+            CloudThenIssuer,
+            IssuerThenCloud
+        }
+
         [Theory, MemberData(nameof(EnableEntraIdSigningKeyCloudInstanceValidationTestCases), DisableDiscoveryEnumeration = true)]
         public async Task EnableEntraIdSigningKeyCloudInstanceValidationTests(EnableEntraIdSigningKeyValidationTheoryData theoryData)
         {
@@ -53,6 +268,7 @@ namespace Microsoft.IdentityModel.Validators.Tests
                 var handler = new JsonWebTokenHandler();
                 AadIssuerValidator.GetAadIssuerValidator(Default.AadV1Authority).ConfigurationManagerV1 = theoryData.TokenValidationParameters.ConfigurationManager;
                 theoryData.TokenValidationParameters.EnableEntraIdSigningKeyCloudInstanceValidation();
+                validationParameters.EnableEntraIdSigningKeyCloudInstanceValidation();
 
                 var validationResult = await handler.ValidateTokenAsync(theoryData.Token, theoryData.TokenValidationParameters);
                 ValidationResult<ValidatedToken, ValidationError> validatedToken = await handler.ValidateTokenAsync(theoryData.Token, validationParameters, new CallContext(), CancellationToken.None);
@@ -60,6 +276,7 @@ namespace Microsoft.IdentityModel.Validators.Tests
                 theoryData.ExpectedException.ProcessNoException(context);
                 Assert.NotNull(theoryData.TokenValidationParameters.IssuerSigningKeyValidatorUsingConfiguration);
                 Assert.Equal(theoryData.ExpectedValidationResult, validationResult.IsValid);
+                Assert.Equal(theoryData.ExpectedValidationResult, validatedToken.Succeeded);
 
                 // verify delegates were executed
                 if (theoryData.ExpectedValidationResult && (theoryData.SetDelegateUsingConfig || theoryData.SetDelegateWithoutConfig))

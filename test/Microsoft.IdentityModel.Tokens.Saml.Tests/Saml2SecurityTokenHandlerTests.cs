@@ -3,11 +3,16 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Security.Claims;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xml;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.WsFederation;
 using Microsoft.IdentityModel.TestUtils;
+using Microsoft.IdentityModel.Tokens.Experimental;
 using Microsoft.IdentityModel.Tokens.Saml.Tests;
 using Microsoft.IdentityModel.Xml;
 using Xunit;
@@ -27,6 +32,53 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
         {
             var samlSecurityTokenHandler = new Saml2SecurityTokenHandler();
             Assert.True(samlSecurityTokenHandler.MaximumTokenSizeInBytes == TokenValidationParameters.DefaultMaximumTokenSizeInBytes, "MaximumTokenSizeInBytes");
+        }
+
+        [Fact]
+        public void ValidateToken_XmlReaderWrapsCanonicalizationFailure()
+        {
+            var handler = new RecordedAssertionHandler(CreateTokenWithInvalidRecordedXml());
+            using var reader = XmlReader.Create(new StringReader("<Assertion />"));
+            var validationParameters = new TokenValidationParameters();
+
+            var exception = Assert.Throws<Saml2SecurityTokenReadException>(
+                () => handler.ValidateToken(reader, validationParameters, out _));
+
+            Assert.IsType<ArgumentException>(exception.InnerException);
+        }
+
+        [Fact]
+        public async Task ValidateTokenAsync_ReturnsCanonicalizationFailure()
+        {
+            var handler = new Saml2SecurityTokenHandler();
+            var token = CreateTokenWithInvalidRecordedXml();
+            token.Assertion.Conditions = new Saml2Conditions { NotOnOrAfter = DateTime.UtcNow.AddHours(1) };
+            token.Assertion.Conditions.AudienceRestrictions.Add(new Saml2AudienceRestriction("audience"));
+            var validationParameters = new ValidationParameters
+            {
+                ValidAudiences = { "audience" },
+                ValidIssuers = { token.Issuer }
+            };
+
+            var result = await handler.ValidateTokenAsync(token, validationParameters, new CallContext(), CancellationToken.None);
+
+            Assert.False(result.Succeeded);
+            Assert.Same(ValidationFailureType.TokenReadingFailed, result.Error.FailureType);
+            var exception = Assert.IsType<Saml2SecurityTokenReadException>(result.Error.InnerException);
+            Assert.IsType<ArgumentException>(exception.InnerException);
+        }
+
+        private static Saml2SecurityToken CreateTokenWithInvalidRecordedXml()
+        {
+            return new Saml2SecurityToken(new Saml2Assertion(new Saml2NameIdentifier("issuer"))
+            {
+                XmlTokenStream = new XmlTokenStream()
+            });
+        }
+
+        private sealed class RecordedAssertionHandler(Saml2SecurityToken token) : Saml2SecurityTokenHandler
+        {
+            public override Saml2SecurityToken ReadSaml2Token(XmlReader reader) => token;
         }
 
         [Fact]
@@ -587,6 +639,47 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
             TestUtilities.AssertFailIfErrors(context);
         }
 
+        [Theory]
+        [InlineData(true, true)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(false, false)]
+        public void ValidateTokenWithoutConditionsInvokesLifetimeValidator(bool validateLifetime, bool validLifetime)
+        {
+            var handler = new Saml2SecurityTokenHandler();
+            var token = (Saml2SecurityToken)handler.CreateToken(new SecurityTokenDescriptor
+            {
+                Issuer = Default.Issuer,
+                Subject = new CaseSensitiveClaimsIdentity(Default.SamlClaims),
+                SigningCredentials = new SigningCredentials(KeyingMaterial.X509SecurityKeySelfSigned2048_SHA256, SecurityAlgorithms.RsaSha256Signature, SecurityAlgorithms.Sha256Digest)
+            });
+            token.Assertion.Conditions = null;
+            var serializedToken = handler.WriteToken(token);
+            var lifetimeValidatorCalls = 0;
+            var validationParameters = new TokenValidationParameters
+            {
+                IssuerSigningKey = KeyingMaterial.X509SecurityKeySelfSigned2048_SHA256,
+                ValidIssuer = Default.Issuer,
+                RequireAudience = false,
+                ValidateLifetime = validateLifetime,
+                LifetimeValidator = (notBefore, expires, securityToken, parameters) =>
+                {
+                    lifetimeValidatorCalls++;
+                    Assert.Null(notBefore);
+                    Assert.Null(expires);
+                    Assert.Null(Assert.IsType<Saml2SecurityToken>(securityToken).Assertion.Conditions);
+                    return validLifetime;
+                }
+            };
+
+            if (validLifetime)
+                handler.ValidateToken(serializedToken, validationParameters, out _);
+            else
+                Assert.Throws<SecurityTokenInvalidLifetimeException>(() => handler.ValidateToken(serializedToken, validationParameters, out _));
+
+            Assert.Equal(1, lifetimeValidatorCalls);
+        }
+
         public static TheoryData<Saml2TheoryData> ValidateTokenTheoryData
         {
             get
@@ -978,6 +1071,31 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                             ValidateIssuer = false,
                             RequireSignedTokens = false
                         },
+                    },
+                    new Saml2TheoryData("ReferenceTokens_Saml2Token_NoConditions_RequireExpirationTimeTrue")
+                    {
+                        Token = ReferenceTokens.Saml2Token_NoConditions_NoSignature,
+                        ExpectedException = new ExpectedException(typeof(SecurityTokenNoExpirationException), "IDX10225:"),
+                        ValidationParameters = new TokenValidationParameters
+                        {
+                            RequireAudience = false,
+                            ValidateLifetime = true,
+                            RequireExpirationTime = true,
+                            ValidateIssuer = false,
+                            RequireSignedTokens = false
+                        }
+                    },
+                    new Saml2TheoryData("ReferenceTokens_Saml2Token_NoConditions_RequireExpirationTimeFalse")
+                    {
+                        Token = ReferenceTokens.Saml2Token_NoConditions_NoSignature,
+                        ValidationParameters = new TokenValidationParameters
+                        {
+                            RequireAudience = false,
+                            ValidateLifetime = true,
+                            RequireExpirationTime = false,
+                            ValidateIssuer = false,
+                            RequireSignedTokens = false
+                        }
                     },
                     new Saml2TheoryData("ReferenceTokens_Saml2Token_AttributeTampered_NoKeyMatch_NotTryAllIssuerSigningKeys")
                     {
