@@ -340,6 +340,47 @@ namespace Microsoft.IdentityModel.Tokens.Saml.Tests
             TestUtilities.AssertFailIfErrors(context);
         }
 
+        [Theory]
+        [InlineData(true, true)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(false, false)]
+        public void ValidateTokenWithoutConditionsInvokesLifetimeValidator(bool validateLifetime, bool validLifetime)
+        {
+            var handler = new SamlSecurityTokenHandler();
+            var token = (SamlSecurityToken)handler.CreateToken(new SecurityTokenDescriptor
+            {
+                Issuer = Default.Issuer,
+                Subject = new CaseSensitiveClaimsIdentity(Default.SamlClaims),
+                SigningCredentials = new SigningCredentials(KeyingMaterial.X509SecurityKeySelfSigned2048_SHA256, SecurityAlgorithms.RsaSha256Signature, SecurityAlgorithms.Sha256Digest)
+            });
+            token.Assertion.Conditions = null;
+            var serializedToken = handler.WriteToken(token);
+            var lifetimeValidatorCalls = 0;
+            var validationParameters = new TokenValidationParameters
+            {
+                IssuerSigningKey = KeyingMaterial.X509SecurityKeySelfSigned2048_SHA256,
+                ValidIssuer = Default.Issuer,
+                RequireAudience = false,
+                ValidateLifetime = validateLifetime,
+                LifetimeValidator = (notBefore, expires, securityToken, parameters) =>
+                {
+                    lifetimeValidatorCalls++;
+                    Assert.Null(notBefore);
+                    Assert.Null(expires);
+                    Assert.Null(Assert.IsType<SamlSecurityToken>(securityToken).Assertion.Conditions);
+                    return validLifetime;
+                }
+            };
+
+            if (validLifetime)
+                handler.ValidateToken(serializedToken, validationParameters, out _);
+            else
+                Assert.Throws<SecurityTokenInvalidLifetimeException>(() => handler.ValidateToken(serializedToken, validationParameters, out _));
+
+            Assert.Equal(1, lifetimeValidatorCalls);
+        }
+
         public static TheoryData<SamlTheoryData> ValidateTokenTheoryData
         {
             get
@@ -731,6 +772,31 @@ namespace Microsoft.IdentityModel.Tokens.Saml.Tests
                             ValidateIssuer = false,
                             RequireSignedTokens = false
                         },
+                    },
+                    new SamlTheoryData("ReferenceTokens_SamlToken_NoConditions_RequireExpirationTimeTrue")
+                    {
+                        Token = ReferenceTokens.SamlToken_NoConditions_NoSignature,
+                        ExpectedException = new ExpectedException(typeof(SecurityTokenNoExpirationException), "IDX10225:"),
+                        ValidationParameters = new TokenValidationParameters
+                        {
+                            RequireAudience = false,
+                            ValidateLifetime = true,
+                            RequireExpirationTime = true,
+                            ValidateIssuer = false,
+                            RequireSignedTokens = false
+                        }
+                    },
+                    new SamlTheoryData("ReferenceTokens_SamlToken_NoConditions_RequireExpirationTimeFalse")
+                    {
+                        Token = ReferenceTokens.SamlToken_NoConditions_NoSignature,
+                        ValidationParameters = new TokenValidationParameters
+                        {
+                            RequireAudience = false,
+                            ValidateLifetime = true,
+                            RequireExpirationTime = false,
+                            ValidateIssuer = false,
+                            RequireSignedTokens = false
+                        }
                     },
                     new SamlTheoryData("ReferenceTokens_SamlToken_Valid_NotTryAllIssuerSigningKeys")
                     {

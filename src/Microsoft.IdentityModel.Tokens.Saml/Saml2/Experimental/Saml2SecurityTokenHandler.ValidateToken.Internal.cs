@@ -89,44 +89,33 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             if (!lifetimeResult.Succeeded)
                 return lifetimeResult.Error!.AddCurrentStackFrame();
 
-            List<string> audiences = [];
+            ValidationResult<string, ValidationError>? audienceResult = null;
             if (samlToken.Assertion?.Conditions is not null)
             {
-
                 foreach (var audienceRestriction in samlToken.Assertion!.Conditions.AudienceRestrictions)
                 {
-                    // AudienceRestriction.Audiences is a List<string> but returned as ICollection<string>
-                    // no conversion occurs, ToList() is never called but we have to account for the possibility.
-                    if (audienceRestriction.Audiences is not List<string> audiencesAsList)
-                    {
-                        if (audiences == null)
-                            audiences = [.. audienceRestriction.Audiences];
-                        else
-                            foreach (string audience in audienceRestriction.Audiences)
-                                audiences.Add(audience);
-                    }
-                    else
-                    {
-                        if (audiences == null)
-                        {
-                            audiences = audiencesAsList;
-                        }
-                        else
-                            foreach (string audience in audienceRestriction.Audiences)
-                                audiences.Add(audience);
-                    }
+                    List<string> audiences = audienceRestriction.Audiences as List<string>
+                        ?? [.. audienceRestriction.Audiences];
+
+                    audienceResult = Validators.ValidateAudienceInternal(
+                        audiences,
+                        samlToken,
+                        validationParameters,
+                        callContext);
+
+                    if (!audienceResult.Value.Succeeded)
+                        return audienceResult.Value.Error!.AddCurrentStackFrame();
                 }
             }
 
-            ValidationResult<string, ValidationError> audienceResult =
-                Validators.ValidateAudienceInternal(
-                    audiences,
+            audienceResult ??= Validators.ValidateAudienceInternal(
+                    [],
                     samlToken,
                     validationParameters,
                     callContext);
 
-            if (!audienceResult.Succeeded)
-                return audienceResult.Error!.AddCurrentStackFrame();
+            if (!audienceResult.Value.Succeeded)
+                return audienceResult.Value.Error!.AddCurrentStackFrame();
 
             ValidationResult<ValidatedIssuer, ValidationError> issuerResult =
                 await Validators.ValidateIssuerInternalAsync(
@@ -141,9 +130,13 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
             if (validationParameters.SecondarySignatureValidationParameters is null)
             {
+                var canonicalStringResult = ReadCanonicalString(samlToken.Assertion!);
+                if (!canonicalStringResult.Succeeded)
+                    return canonicalStringResult.Error!.AddCurrentStackFrame();
+
                 ValidationResult<DateTime?, ValidationError> tokenReplayResult = Validators.ValidateTokenReplayInternal(
                     samlToken.Assertion!.Conditions?.NotOnOrAfter,
-                    samlToken.Assertion!.CanonicalString!,
+                    canonicalStringResult.Result!,
                     validationParameters,
                     callContext);
 
@@ -177,10 +170,14 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 }
             }
 
+            var signatureCanonicalStringResult = ReadCanonicalString(samlToken.Assertion!);
+            if (!signatureCanonicalStringResult.Succeeded)
+                return signatureCanonicalStringResult.Error!.AddCurrentStackFrame();
+
             var signatureResult = SamlTokenUtilities.ValidateSignature(
                 samlToken,
                 samlToken.Assertion.Signature,
-                samlToken.Assertion.CanonicalString,
+                signatureCanonicalStringResult.Result!,
                 validationParameters,
                 configuration,
                 callContext,
@@ -221,9 +218,13 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
             if (validationParameters.SecondarySignatureValidationParameters is not null)
             {
+                var canonicalStringResult = ReadCanonicalString(samlToken.Assertion);
+                if (!canonicalStringResult.Succeeded)
+                    return canonicalStringResult.Error!.AddCurrentStackFrame();
+
                 ValidationResult<DateTime?, ValidationError> tokenReplayResult = Validators.ValidateTokenReplayInternal(
                     samlToken.Assertion.Conditions?.NotOnOrAfter,
-                    samlToken.Assertion.CanonicalString,
+                    canonicalStringResult.Result!,
                     validationParameters,
                     callContext);
 
@@ -233,13 +234,29 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
             return new ValidatedToken(samlToken, this, validationParameters)
             {
-                ValidatedAudience = audienceResult.Result,
+                ValidatedAudience = audienceResult.Value.Result,
                 ValidatedAlgorithm = algorithmResult.Result,
                 ValidatedLifetime = lifetimeResult.Result,
                 ValidatedIssuer = issuerResult.Result,
                 ValidatedSignatureKey = signatureResult.Result,
                 ValidatedSecondarySignatureKey = secondarySigningKey
             };
+
+            static ValidationResult<string, ValidationError> ReadCanonicalString(Saml2Assertion assertion)
+            {
+                try
+                {
+                    return assertion.CanonicalString;
+                }
+                catch (Saml2SecurityTokenReadException ex)
+                {
+                    return new ValidationError(
+                        new MessageDetail(LogMessages.IDX13004),
+                        ValidationFailureType.TokenReadingFailed,
+                        ValidationError.GetCurrentStackFrame(),
+                        ex);
+                }
+            }
         }
 
 #pragma warning disable CA1801 // Review unused parameters

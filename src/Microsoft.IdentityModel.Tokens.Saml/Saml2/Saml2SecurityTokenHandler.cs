@@ -232,7 +232,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
         /// <param name="validatedToken">The <see cref="Saml2SecurityToken"/> that was validated.</param>
         /// <exception cref="ArgumentNullException">if <paramref name="reader"/> is null.</exception>
         /// <exception cref="ArgumentNullException">if <paramref name="validationParameters"/> is null.</exception>
-        /// <exception cref="Saml2SecurityTokenReadException">if the token is not well-formed.</exception>
+        /// <exception cref="Saml2SecurityTokenReadException">if the token is not well-formed or the assertion XML cannot be canonicalized.</exception>
         /// <exception cref="SecurityTokenValidationException">if <see cref="Saml2Serializer.ReadAssertion(XmlReader)"/> returns null.</exception>
         /// <returns>A <see cref="ClaimsPrincipal"/> representing the identity contained in the token.</returns>
         public override ClaimsPrincipal ValidateToken(XmlReader reader, TokenValidationParameters validationParameters, out SecurityToken validatedToken)
@@ -1068,6 +1068,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
         /// </summary>
         /// <param name="samlToken">a <see cref="Saml2SecurityToken"/> that contains the <see cref="Saml2Conditions"/>.</param>
         /// <param name="validationParameters">The <see cref="TokenValidationParameters"/> to be used for validating the token.</param>
+        /// <remarks>If conditions are absent and audience presence is not required, lifetime validation is invoked with null validity dates.</remarks>
         /// <exception cref="ArgumentNullException">If <paramref name="samlToken"/> is null.</exception>
         /// <exception cref="ArgumentNullException">If <paramref name="validationParameters"/> is null.</exception>
         /// <exception cref="ArgumentNullException">If <paramref name="samlToken"/>.Assertion' is null.</exception>
@@ -1089,6 +1090,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 if (validationParameters.RequireAudience)
                     throw LogExceptionMessage(new Saml2SecurityTokenException(LogMessages.IDX13002));
 
+                ValidateLifetime(null, null, samlToken, validationParameters);
                 return;
             }
 
