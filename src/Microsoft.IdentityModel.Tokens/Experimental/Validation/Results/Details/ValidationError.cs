@@ -105,6 +105,9 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
         // Secondary failures must not use the primary key ID to select recovery snapshots.
         internal string? ConfigurationRecoveryKeyId { get; set; }
 
+        // A secondary SignatureValidator owns key discovery, so recovery must not require a matching configuration key.
+        internal bool ConfigurationRecoveryUsesSignatureValidator { get; set; }
+
         /// <summary>
         /// Gets the inner exception that occurred.
         /// </summary>

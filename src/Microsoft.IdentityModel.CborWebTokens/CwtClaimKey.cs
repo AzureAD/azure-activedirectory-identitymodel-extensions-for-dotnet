@@ -1,12 +1,12 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-namespace Microsoft.IdentityModel.CborWebTokens
+namespace Microsoft.IdentityModel.CborWebTokens.Experimental
 {
     /// <summary>
     /// IANA CWT claim keys supported by the experimental RFC 8392 claims profile.
     /// </summary>
-    public enum CwtClaimKey
+    internal enum CwtClaimKey
     {
         /// <summary>Reserved by IANA; not a valid claim key.</summary>
         Reserved = 0,

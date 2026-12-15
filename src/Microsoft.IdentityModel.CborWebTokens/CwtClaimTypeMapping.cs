@@ -5,7 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 
-namespace Microsoft.IdentityModel.CborWebTokens;
+namespace Microsoft.IdentityModel.CborWebTokens.Experimental;
 
 internal static class CwtClaimTypeMapping
 {
@@ -56,7 +56,7 @@ internal static class CwtClaimTypeMapping
 
     internal const string UnknownClaimPrefix = "cwt_claim_";
 
-    // Registry MSFT-ID-CWT-CLAIMS-001 §4.5: an unrecognized label must not fail validation, so it is
+    // Forward compatibility: an unrecognized label must not fail validation, so it is
     // projected under a synthetic name. A label marked critical is rejected by the protected header check.
     internal static string GetClaimName(long label, out bool isKnown)
     {

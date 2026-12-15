@@ -1,21 +1,101 @@
 #nullable enable
-Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping
-const Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping.UnknownClaimPrefix = "cwt_claim_" -> string!
-Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Message.get -> System.Security.Cryptography.Cose.CoseSign1Message!
-Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.GetClaims(string! issuer) -> System.Collections.Generic.IEnumerable<System.Security.Claims.Claim!>!
-static Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Read(string! encodedToken) -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken!
-static Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping.GetClaimName(long label, out bool isKnown) -> string!
-static Microsoft.IdentityModel.CborWebTokens.CwtClaimTypeMapping.IsProtectedExtensionClaimName(string! name) -> bool
-Microsoft.IdentityModel.CborWebTokens.CwtTokenHandler.TelemetryClient -> Microsoft.IdentityModel.Telemetry.ITelemetryClient!
-Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.GetSecondarySignatureProof() -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof!
-static Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.CreateSignatureInput(System.ReadOnlySpan<byte> protectedHeaders, System.ReadOnlySpan<byte> payload) -> byte[]!
-Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof
-static readonly Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.Absent -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof!
-Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.SecondarySignatureProof(string! algorithm, string! keyId, byte[]! signature, byte[]! signingInput) -> void
-static Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.Invalid(string! error) -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof!
-Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.IsPresent.get -> bool
-Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.Error.get -> string?
-Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.Algorithm.get -> string!
-Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.KeyId.get -> string!
-Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.Signature.get -> System.ReadOnlyMemory<byte>
-Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecondarySignatureProof.SigningInput.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimTypeMapping
+const Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimTypeMapping.UnknownClaimPrefix = "cwt_claim_" -> string!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.GetClaims(string! issuer) -> System.Collections.Generic.IEnumerable<System.Security.Claims.Claim!>!
+static Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.Read(string! encodedToken) -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken!
+static Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimTypeMapping.GetClaimName(long label, out bool isKnown) -> string!
+static Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimTypeMapping.IsProtectedExtensionClaimName(string! name) -> bool
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.TelemetryClient -> Microsoft.IdentityModel.Telemetry.ITelemetryClient!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.GetSecondarySignatureProof() -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof
+static readonly Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof.Absent -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof.SecondarySignatureProof(string! algorithm, string! keyId, byte[]! signature, byte[]! signingInput) -> void
+static Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof.Invalid(string! error) -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof.IsPresent.get -> bool
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof.Error.get -> string?
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof.Algorithm.get -> string!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof.KeyId.get -> string!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof.Signature.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof.SigningInput.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.CoseAlgorithm.get -> int
+Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader
+Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Envelope
+Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Envelope.Algorithm.get -> string!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Envelope.CoseAlgorithm.get -> int
+Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Envelope.KeyId.get -> string!
+static Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Read(string! encodedToken) -> Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Envelope!
+static Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.CreateSignatureInput(System.ReadOnlySpan<byte> protectedHeaders, System.ReadOnlySpan<byte> payload) -> byte[]!
+static Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.RequireEnd(System.Formats.Cbor.CborReader! reader) -> void
+const Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.MinimumRsaKeySizeInBits = 2048 -> int
+Microsoft.IdentityModel.CborWebTokens.Experimental.MicrosoftCwtClaimsProfile
+static Microsoft.IdentityModel.CborWebTokens.Experimental.MicrosoftCwtClaimsProfile.ReadSecondarySignatureProof(System.ReadOnlyMemory<byte> protectedHeaders, System.ReadOnlyMemory<byte> payload) -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.BinaryAio
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.BinaryAio.BinaryAio(byte[]! bytes, string! text) -> void
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.BinaryAio.Bytes.get -> byte[]!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.BinaryAio.Text.get -> string!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.CreateValidationParameters() -> Microsoft.IdentityModel.Tokens.TokenValidationParameters!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.TryGetSecondarySignature(out System.ReadOnlyMemory<byte> signingInput, out System.ReadOnlyMemory<byte> signature) -> bool
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.ProtectedHeaders.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.Payload.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.Signature.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Envelope.Envelope(System.ReadOnlyMemory<byte> protectedHeaders, System.ReadOnlyMemory<byte> payload, System.ReadOnlyMemory<byte> signature, string! algorithm, int coseAlgorithm, string! keyId) -> void
+Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Envelope.ProtectedHeaders.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Envelope.Payload.get -> System.ReadOnlyMemory<byte>
+Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Envelope.Signature.get -> System.ReadOnlyMemory<byte>
+static Microsoft.IdentityModel.CborWebTokens.Experimental.MicrosoftCwtClaimsProfile.ReadClaims(System.ReadOnlyMemory<byte> payload) -> System.Collections.Generic.Dictionary<string!, object!>!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey.Audience = 3 -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey.Confirmation = 8 -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey.CwtId = 7 -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey.ExpirationTime = 4 -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey.IssuedAt = 6 -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey.Issuer = 1 -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey.NotBefore = 5 -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey.Reserved = 0 -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey.Scope = 9 -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey.Subject = 2 -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.Algorithm.get -> string!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.Audiences.get -> System.Collections.Generic.IEnumerable<string!>!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.ClaimNames.get -> System.Collections.Generic.IEnumerable<string!>!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.EncodedToken.get -> string!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.Expires.get -> System.DateTime?
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.KeyId.get -> string!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.NotBefore.get -> System.DateTime?
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.TryGetPayloadValue<T>(string! name, out T? value) -> bool
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.CwtTokenHandler() -> void
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.ReadCwtToken(string! token) -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken!
+const Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.MaximumEncodedLength = 16384 -> int
+override Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.Id.get -> string!
+override Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.Issuer.get -> string!
+override Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecurityKey.get -> Microsoft.IdentityModel.Tokens.SecurityKey!
+override Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SigningKey.get -> Microsoft.IdentityModel.Tokens.SecurityKey!
+override Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SigningKey.set -> void
+override Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.ValidFrom.get -> System.DateTime
+override Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.ValidTo.get -> System.DateTime
+override Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.ReadToken(string! token) -> Microsoft.IdentityModel.Tokens.SecurityToken!
+override Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.ValidateTokenAsync(Microsoft.IdentityModel.Tokens.SecurityToken! token, Microsoft.IdentityModel.Tokens.TokenValidationParameters! validationParameters) -> System.Threading.Tasks.Task<Microsoft.IdentityModel.Tokens.TokenValidationResult!>!
+override Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.ValidateTokenAsync(string! token, Microsoft.IdentityModel.Tokens.TokenValidationParameters! validationParameters) -> System.Threading.Tasks.Task<Microsoft.IdentityModel.Tokens.TokenValidationResult!>!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.CwtValidationPolicy(string! issuer, System.Collections.Generic.IEnumerable<string!>! audiences, System.Collections.Generic.IEnumerable<Microsoft.IdentityModel.Tokens.SecurityKey!>! signingKeys) -> void
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.CwtValidationPolicy(string! issuer, System.Collections.Generic.IEnumerable<string!>! audiences, Microsoft.IdentityModel.Tokens.BaseConfigurationManager! configurationManager) -> void
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.Issuer.get -> string!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.Audiences.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.SigningKeys.get -> System.Collections.Generic.IReadOnlyList<Microsoft.IdentityModel.Tokens.SecurityKey!>!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.ConfigurationManager.get -> Microsoft.IdentityModel.Tokens.BaseConfigurationManager?
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.ValidAlgorithms.get -> System.Collections.Generic.IEnumerable<string!>?
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.ValidAlgorithms.set -> void
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.TokenReplayCache.get -> Microsoft.IdentityModel.Tokens.ITokenReplayCache?
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.TokenReplayCache.set -> void
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.SecondarySignatureValidationParameters.get -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureValidationParameters?
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.SecondarySignatureValidationParameters.set -> void
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.CryptoProviderFactory.get -> Microsoft.IdentityModel.Tokens.CryptoProviderFactory?
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.CryptoProviderFactory.set -> void
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.TimeProvider.get -> System.TimeProvider!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.TimeProvider.set -> void
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.NameClaimType.get -> string!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.NameClaimType.set -> void
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.RoleClaimType.get -> string!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.RoleClaimType.set -> void
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.ValidateTokenAsync(string! token, Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy! policy) -> System.Threading.Tasks.Task<Microsoft.IdentityModel.Tokens.TokenValidationResult!>!

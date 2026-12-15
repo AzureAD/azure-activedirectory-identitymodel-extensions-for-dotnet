@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Collections.Generic;
 using System.Formats.Cbor;
 using System.Globalization;
 using System.Linq;
@@ -10,10 +11,14 @@ using System.Runtime.InteropServices;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Cose;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.IdentityModel.Tokens.Experimental;
 using Xunit;
+using Microsoft.IdentityModel.CborWebTokens.Experimental;
 
 namespace Microsoft.IdentityModel.CborWebTokens.Tests;
 
@@ -24,7 +29,7 @@ public class CwtTokenHandlerTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task EstsClaims_PreserveNamesAndValuesThroughSignatureValidation(bool binaryAudience, bool textTokenId)
+    public async Task ProfileClaims_PreserveNamesAndValuesThroughSignatureValidation(bool binaryAudience, bool textTokenId)
     {
         // Arrange
         using var issuer = new MockIssuer();
@@ -35,7 +40,7 @@ public class CwtTokenHandlerTests
         issuer.Parameters.IssuerSigningKey.KeyId = Base64UrlEncoder.Encode(kid);
         if (binaryAudience)
             issuer.Parameters.ValidAudience = uuid;
-        var encoded = issuer.CreateEstsToken(binaryAudience: binaryAudience, textTokenId: textTokenId, writeExtension: writer =>
+        var encoded = issuer.CreateProfileToken(binaryAudience: binaryAudience, textTokenId: textTokenId, writeExtension: writer =>
         {
             writer.WriteInt32(-65537); writer.WriteTextString("2.0");
             writer.WriteInt32(-65538); writer.WriteByteString(uuidBytes);
@@ -132,11 +137,11 @@ public class CwtTokenHandlerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task EstsValueFallbacks_PreserveTextAndUnsignedIntegers(bool unsignedInteger)
+    public async Task ProfileValueFallbacks_PreserveTextAndUnsignedIntegers(bool unsignedInteger)
     {
         // Arrange
         using var issuer = new MockIssuer();
-        var encoded = issuer.CreateEstsToken(writeExtension: writer =>
+        var encoded = issuer.CreateProfileToken(writeExtension: writer =>
         {
             writer.WriteInt32(-65538); writer.WriteTextString("text-client");
             writer.WriteInt32(-65540); writer.WriteTextString("text-object");
@@ -174,11 +179,11 @@ public class CwtTokenHandlerTests
     [InlineData("duplicate-kid")]
     [InlineData("critical-header")]
     [InlineData("oversized-kid")]
-    public async Task EstsProtectedHeaders_RejectMalformedOrUnsupportedValues(string mutation)
+    public async Task ProfileProtectedHeaders_RejectMalformedOrUnsupportedValues(string mutation)
     {
         // Arrange
         using var issuer = new MockIssuer();
-        var encoded = issuer.CreateEstsToken(writeHeaders: writer =>
+        var encoded = issuer.CreateProfileToken(writeHeaders: writer =>
         {
             if (mutation == "duplicate-typ")
             {
@@ -197,7 +202,7 @@ public class CwtTokenHandlerTests
             if (mutation != "missing-kid")
             {
                 writer.WriteInt32(4);
-                writer.WriteByteString(mutation == "oversized-kid" ? new byte[33] : new byte[] { 1, 2, 3, 4 });
+                writer.WriteByteString(mutation == "oversized-kid" ? new byte[129] : MockIssuer.KeyIdBytes);
             }
             writer.WriteInt32(mutation switch { "duplicate-kid" => 4, "critical-header" => 2, _ => 16 });
             if (mutation == "text-typ") writer.WriteTextString("application/cwt");
@@ -223,16 +228,17 @@ public class CwtTokenHandlerTests
     [InlineData("bad-ip")]
     [InlineData("bad-group")]
     [InlineData("oversized-array")]
+    [InlineData("oversized-groups")]
     [InlineData("nested-extension")]
     [InlineData("expanded-limit")]
     [InlineData("duplicate-extension")]
     [InlineData("duplicate-extension-reversed")]
     [InlineData("duplicate-extension-map")]
-    public async Task EstsClaims_RejectAmbiguityUnsupportedValuesAndBounds(string mutation)
+    public async Task ProfileClaims_RejectAmbiguityUnsupportedValuesAndBounds(string mutation)
     {
         // Arrange
         using var issuer = new MockIssuer();
-        var encoded = issuer.CreateEstsToken(writeExtension: writer =>
+        var encoded = issuer.CreateProfileToken(writeExtension: writer =>
         {
             switch (mutation)
             {
@@ -252,6 +258,10 @@ public class CwtTokenHandlerTests
                 case "oversized-array":
                     writer.WriteInt32(-65555); writer.WriteStartArray(65);
                     for (var i = 0; i < 65; i++) writer.WriteTextString("value");
+                    writer.WriteEndArray(); break;
+                case "oversized-groups":
+                    writer.WriteInt32(-68002); writer.WriteStartArray(201);
+                    for (var i = 0; i < 201; i++) writer.WriteByteString(new byte[16]);
                     writer.WriteEndArray(); break;
                 case "nested-extension":
                     writer.WriteInt32(-65550); writer.WriteStartMap(1);
@@ -299,7 +309,7 @@ public class CwtTokenHandlerTests
     {
         // Arrange
         using var issuer = new MockIssuer();
-        var encoded = issuer.CreateEstsToken(writeExtension: writer =>
+        var encoded = issuer.CreateProfileToken(writeExtension: writer =>
         {
             writer.WriteInt64(label);
             switch (shape)
@@ -331,7 +341,7 @@ public class CwtTokenHandlerTests
     {
         // Arrange
         using var issuer = new MockIssuer();
-        var encoded = issuer.CreateEstsToken(writeExtension: writer =>
+        var encoded = issuer.CreateProfileToken(writeExtension: writer =>
         {
             writer.WriteTextString(name); writer.WriteTextString("first");
             if (withMatchingLabel)
@@ -357,11 +367,11 @@ public class CwtTokenHandlerTests
     [InlineData("cnf")]
     [InlineData("ext_map")]
     [InlineData("CWT_CLAIM_-68011")]
-    public async Task EstsExtensionMap_CannotShadowRegisteredClaimsOrAliases(string name)
+    public async Task ProfileExtensionMap_CannotShadowRegisteredClaimsOrAliases(string name)
     {
         // Arrange
         using var issuer = new MockIssuer();
-        var encoded = issuer.CreateEstsToken(writeExtension: writer =>
+        var encoded = issuer.CreateProfileToken(writeExtension: writer =>
         {
             writer.WriteInt32(-65550); writer.WriteStartMap(1);
             writer.WriteTextString(name); writer.WriteTextString("injected");
@@ -380,11 +390,11 @@ public class CwtTokenHandlerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task EstsConfirmation_CanBeInspectedButNeverAuthenticatesAsBearer(bool textValue)
+    public async Task ProfileConfirmation_CanBeInspectedButNeverAuthenticatesAsBearer(bool textValue)
     {
         // Arrange
         using var issuer = new MockIssuer();
-        var encoded = issuer.CreateEstsToken(writeExtension: writer =>
+        var encoded = issuer.CreateProfileToken(writeExtension: writer =>
         {
             writer.WriteInt32(8);
             if (textValue) writer.WriteTextString("{\"kid\":\"AQID\"}");
@@ -423,12 +433,12 @@ public class CwtTokenHandlerTests
     [InlineData("issuer", typeof(SecurityTokenInvalidIssuerException))]
     [InlineData("audience", typeof(SecurityTokenInvalidAudienceException))]
     [InlineData("expired", typeof(SecurityTokenExpiredException))]
-    public async Task EstsClaims_DoNotBypassSignatureOrTrustValidation(string mutation, Type exceptionType)
+    public async Task ProfileClaims_DoNotBypassSignatureOrTrustValidation(string mutation, Type exceptionType)
     {
         // Arrange
         using var issuer = new MockIssuer();
         issuer.Parameters.ValidAudience = "00112233-4455-6677-8899-aabbccddeeff";
-        var encoded = issuer.CreateEstsToken(binaryAudience: true, expired: mutation == "expired");
+        var encoded = issuer.CreateProfileToken(binaryAudience: true, expired: mutation == "expired");
         if (mutation == "signature")
         {
             var bytes = Base64UrlEncoder.DecodeBytes(encoded);
@@ -559,6 +569,26 @@ public class CwtTokenHandlerTests
         Assert.Equal(12, result.ClaimsIdentity.FindAll("groups").Count());
     }
 
+    [Fact]
+    public async Task Groups_AcceptTwoHundredUuidEntries()
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateProfileToken(writeExtension: writer =>
+        {
+            writer.WriteInt32(-68002); writer.WriteStartArray(200);
+            for (var i = 0; i < 200; i++) writer.WriteByteString(Guid.NewGuid().ToByteArray(bigEndian: true));
+            writer.WriteEndArray();
+        }, extensionCount: 1);
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.Equal(200, result.ClaimsIdentity.FindAll("groups").Count());
+    }
+
     [Theory]
     [InlineData("nested")]
     [InlineData("null")]
@@ -632,24 +662,22 @@ public class CwtTokenHandlerTests
     }
 
     [Fact]
-    public async Task UnsupportedKeyType_ErrorNamesTheConfiguredAndSupportedKeyTypes()
+    public async Task EcJsonWebKey_ValidatesLikeJwt()
+
     {
         // Arrange
         using var issuer = new MockIssuer();
         var ecKey = (ECDsaSecurityKey)issuer.Parameters.IssuerSigningKey;
         var jwk = JsonWebKeyConverter.ConvertFromECDsaSecurityKey(ecKey);
-        jwk.KeyId = "AQIDBA";
+        jwk.KeyId = MockIssuer.KeyIdText;
         issuer.Parameters.IssuerSigningKey = jwk;
 
         // Act
         var result = await new CwtTokenHandler().ValidateTokenAsync(issuer.CreateToken(), issuer.Parameters);
 
         // Assert
-        Assert.False(result.IsValid);
-        var exception = Assert.IsType<SecurityTokenInvalidSignatureException>(result.Exception);
-        Assert.Contains("JsonWebKey", exception.Message);
-        Assert.Contains("ES256 with ECDsaSecurityKey (P-256)", exception.Message);
-        Assert.Null(result.ClaimsIdentity);
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.Same(jwk, result.SecurityToken.SigningKey);
     }
 
     [Theory]
@@ -749,9 +777,7 @@ public class CwtTokenHandlerTests
     [InlineData("issuer", typeof(SecurityTokenInvalidIssuerException))]
     [InlineData("audience", typeof(SecurityTokenInvalidAudienceException))]
     [InlineData("expired", typeof(SecurityTokenExpiredException))]
-    [InlineData("algorithm", typeof(SecurityTokenInvalidAlgorithmException))]
-    [InlineData("issuer-hook", typeof(SecurityTokenValidationException))]
-    [InlineData("async-issuer-hook", typeof(SecurityTokenValidationException))]
+    [InlineData("algorithm", typeof(SecurityTokenInvalidSignatureException))]
     [InlineData("disabled-lifetime", typeof(SecurityTokenValidationException))]
     [InlineData("transform-hook", typeof(SecurityTokenValidationException))]
     [InlineData("audience-trailing-slash", typeof(SecurityTokenInvalidAudienceException))]
@@ -772,9 +798,8 @@ public class CwtTokenHandlerTests
                 break;
             case "issuer": issuer.Parameters.ValidIssuer = "https://untrusted.example.test"; break;
             case "audience": issuer.Parameters.ValidAudience = "api://other"; break;
+            case "kid": issuer.Parameters.TryAllIssuerSigningKeys = false; break;
             case "algorithm": issuer.Parameters.ValidAlgorithms = new[] { SecurityAlgorithms.RsaSha256 }; break;
-            case "issuer-hook": issuer.Parameters.IssuerValidator = (_, _, _) => "https://issuer.example.test"; break;
-            case "async-issuer-hook": issuer.Parameters.IssuerValidatorAsync = (_, _, _) => new ValueTask<string>("https://issuer.example.test"); break;
             case "disabled-lifetime": issuer.Parameters.ValidateLifetime = false; break;
             case "transform-hook": issuer.Parameters.TransformBeforeSignatureValidation = (token, _) => token; break;
             case "audience-trailing-slash": issuer.Parameters.ValidAudience = "api://resource/"; break;
@@ -793,6 +818,8 @@ public class CwtTokenHandlerTests
         // Assert
         Assert.False(result.IsValid);
         Assert.IsType(exceptionType, result.Exception);
+        if (mutation == "algorithm")
+            Assert.IsType<SecurityTokenInvalidAlgorithmException>(result.Exception.InnerException);
         Assert.Null(result.ClaimsIdentity);
     }
 
@@ -800,6 +827,8 @@ public class CwtTokenHandlerTests
     [InlineData("optional-secondary-signature")]
     [InlineData("skew-with-replay-validator")]
     [InlineData("skew-with-replay-disabled")]
+    [InlineData("issuer-hook")]
+    [InlineData("async-issuer-hook")]
     public async Task SharedPolicyWithoutUnsupportedRequirements_IsAccepted(string policy)
     {
         // Arrange
@@ -819,6 +848,8 @@ public class CwtTokenHandlerTests
                 issuer.Parameters.TokenReplayCache = new RecordingReplayCache();
                 issuer.Parameters.ClockSkew = TimeSpan.FromMinutes(5);
                 break;
+            case "issuer-hook": issuer.Parameters.IssuerValidator = (_, _, _) => "https://issuer.example.test"; break;
+            case "async-issuer-hook": issuer.Parameters.IssuerValidatorAsync = (_, _, _) => new ValueTask<string>("https://issuer.example.test"); break;
         }
 
         // Act
@@ -826,6 +857,85 @@ public class CwtTokenHandlerTests
 
         // Assert
         Assert.True(result.IsValid, result.Exception?.ToString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SecondarySignature_VerifiesWithConfigurationKeys(bool onlyInLastKnownGood)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        using var secondary = new SecondaryKey();
+        var primaryKey = issuer.Parameters.IssuerSigningKey;
+        var withSecondary = new OpenIdConnectConfiguration { Issuer = issuer.Parameters.ValidIssuer };
+        withSecondary.SigningKeys.Add(primaryKey);
+        withSecondary.SigningKeys.Add(secondary.SecurityKey);
+        var current = withSecondary;
+        if (onlyInLastKnownGood)
+        {
+            current = new OpenIdConnectConfiguration { Issuer = issuer.Parameters.ValidIssuer };
+            current.SigningKeys.Add(primaryKey);
+        }
+        var manager = new TestConfigurationManager(current);
+        if (onlyInLastKnownGood)
+            manager.LastKnownGoodConfiguration = withSecondary;
+        issuer.Parameters.IssuerSigningKey = null;
+        issuer.Parameters.ConfigurationManager = manager;
+        issuer.Parameters.SecondarySignatureValidationParameters = new SecondarySignatureValidationParameters
+        {
+            RequireSignature = true,
+            ValidAlgorithms = { SecurityAlgorithms.EcdsaSha256 },
+        };
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(issuer.CreateSecondaryToken(secondary), issuer.Parameters);
+
+        // Assert
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.Same(secondary.SecurityKey, result.SecondarySigningKey);
+        Assert.Equal(0, secondary.Calls);
+        Assert.Equal(onlyInLastKnownGood ? 1 : 0, manager.RefreshCount);
+    }
+
+    [Fact]
+    public async Task SecondarySignatureOverride_LkgRetriesCallbackWithoutConfigurationKey()
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        using var secondary = new SecondaryKey();
+        var primaryKey = issuer.Parameters.IssuerSigningKey;
+        var current = new OpenIdConnectConfiguration { Issuer = issuer.Parameters.ValidIssuer };
+        current.SigningKeys.Add(primaryKey);
+        // The LKG snapshot has no key with the secondary key ID; the callback resolves an external key.
+        var lkg = new OpenIdConnectConfiguration { Issuer = issuer.Parameters.ValidIssuer };
+        lkg.SigningKeys.Add(primaryKey);
+        var manager = new TestConfigurationManager(current) { LastKnownGoodConfiguration = lkg };
+        var seen = new List<BaseConfiguration?>();
+        issuer.Parameters.IssuerSigningKey = null;
+        issuer.Parameters.ConfigurationManager = manager;
+        issuer.Parameters.SecondarySignatureValidationParameters = new SecondarySignatureValidationParameters
+        {
+            RequireSignature = true,
+            ValidAlgorithms = { SecurityAlgorithms.EcdsaSha256 },
+            SignatureValidator = (_, _, configuration, _) =>
+            {
+                seen.Add(configuration);
+                if (ReferenceEquals(configuration, current))
+                    throw new SecurityTokenSignatureKeyNotFoundException("external secondary key not available");
+
+                return secondary.SecurityKey;
+            },
+        };
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(issuer.CreateSecondaryToken(secondary), issuer.Parameters);
+
+        // Assert
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.Same(secondary.SecurityKey, result.SecondarySigningKey);
+        Assert.Equal(current, seen[0]);
+        Assert.Same(lkg, seen[^1]);
     }
 
     [Theory]
@@ -921,7 +1031,7 @@ public class CwtTokenHandlerTests
         // Arrange
         using var issuer = new MockIssuer();
         var handler = new CwtTokenHandler();
-        var encoded = issuer.CreateEstsToken();
+        var encoded = issuer.CreateProfileToken();
         var warm = await handler.ValidateTokenAsync(encoded, issuer.Parameters);
         Assert.True(warm.IsValid, warm.Exception?.ToString());
         using var brainpool = ECDsa.Create(ECCurve.NamedCurves.brainpoolP256r1);
@@ -1061,13 +1171,15 @@ public class CwtTokenHandlerTests
     [InlineData(2048, true)]
     [InlineData(3072, false)]
     [InlineData(3072, true)]
+    [InlineData(4096, false)]
+    [InlineData(4096, true)]
     public async Task Ps256Cwt_SignedByNativeCose_ValidatesWithTheMatchingRsaKey(int bits, bool outerTag)
     {
         // Arrange
         using var issuer = new MockIssuer();
         using var signingKey = RSA.Create(bits);
         using var publicKey = RSA.Create(signingKey.ExportParameters(false));
-        issuer.Parameters.IssuerSigningKey = new RsaSecurityKey(publicKey) { KeyId = "AQIDBA" };
+        issuer.Parameters.IssuerSigningKey = new RsaSecurityKey(publicKey) { KeyId = MockIssuer.KeyIdText };
         issuer.Parameters.ValidAlgorithms = new[] { SecurityAlgorithms.RsaSsaPssSha256 };
         var encoded = issuer.CreateToken(outerTag: outerTag, rsa: signingKey);
 
@@ -1098,13 +1210,13 @@ public class CwtTokenHandlerTests
         using var publicKey = RSA.Create(signingKey.ExportParameters(false));
         var ecKey = issuer.Parameters.IssuerSigningKey;
         issuer.Parameters.IssuerSigningKey = mutation == "key-type" ? ecKey
-            : new RsaSecurityKey(mutation is "wrong-key" or "weak-key" ? otherKey : publicKey) { KeyId = "AQIDBA" };
+            : new RsaSecurityKey(mutation is "wrong-key" or "weak-key" ? otherKey : publicKey) { KeyId = MockIssuer.KeyIdText };
         issuer.Parameters.ValidAlgorithms = new[]
         {
             mutation == "algorithm" ? SecurityAlgorithms.RsaSha256 : SecurityAlgorithms.RsaSsaPssSha256,
         };
         if (mutation == "duplicate-kid")
-            issuer.Parameters.IssuerSigningKeys = new[] { new RsaSecurityKey(otherKey) { KeyId = "AQIDBA" } };
+            issuer.Parameters.IssuerSigningKeys = new[] { new RsaSecurityKey(otherKey) { KeyId = MockIssuer.KeyIdText } };
         var encoded = issuer.CreateToken(rsa: signingKey);
         if (mutation == "signature")
         {
@@ -1224,7 +1336,7 @@ public class CwtTokenHandlerTests
         public byte[] Sign(byte[] signingInput) =>
             _privateKey.SignData(signingInput, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
 
-        // Application-owned verification, as a SecondarySignatureValidator does in production.
+        // Verifies the proof with an external key; the test uses the internal accessor for the signing input.
         public SecurityKey Validate(SecurityToken token, SecondarySignatureValidationParameters parameters,
             BaseConfiguration? configuration, CallContext? callContext)
         {
@@ -1242,6 +1354,8 @@ public class CwtTokenHandlerTests
 
     private sealed class MockIssuer : IDisposable
     {
+        public const string KeyIdText = "AQIDBA";
+        public static readonly byte[] KeyIdBytes = { 1, 2, 3, 4 };
         private readonly ECDsa _privateKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         private readonly ECDsa _publicKey;
         public TokenValidationParameters Parameters { get; }
@@ -1253,7 +1367,7 @@ public class CwtTokenHandlerTests
             {
                 ValidIssuer = "https://issuer.example.test",
                 ValidAudience = "api://resource",
-                IssuerSigningKey = new ECDsaSecurityKey(_publicKey) { KeyId = "AQIDBA" },
+                IssuerSigningKey = new ECDsaSecurityKey(_publicKey) { KeyId = MockIssuer.KeyIdText },
                 ValidateIssuerSigningKey = true,
                 ValidAlgorithms = new[] { SecurityAlgorithms.EcdsaSha256 },
                 ClockSkew = TimeSpan.Zero,
@@ -1277,7 +1391,7 @@ public class CwtTokenHandlerTests
             writer.WriteTextString("Reader"); writer.WriteTextString("Writer"); writer.WriteEndArray();
             writeExtension?.Invoke(writer);
             writer.WriteEndMap();
-            var headers = new CoseHeaderMap { { CoseHeaderLabel.KeyIdentifier, kid ?? new byte[] { 1, 2, 3, 4 } } };
+            var headers = new CoseHeaderMap { { CoseHeaderLabel.KeyIdentifier, kid ?? MockIssuer.KeyIdBytes } };
             var signer = rsa is null ? new CoseSigner(_privateKey, HashAlgorithmName.SHA256, headers)
                 : new CoseSigner(rsa, RSASignaturePadding.Pss, HashAlgorithmName.SHA256, headers);
             var bytes = CoseSign1Message.SignEmbedded(writer.Encode(), signer);
@@ -1291,7 +1405,7 @@ public class CwtTokenHandlerTests
             return Base64UrlEncoder.Encode(bytes);
         }
 
-        public string CreateEstsToken(Action<CborWriter>? writeExtension = null, int extensionCount = 0,
+        public string CreateProfileToken(Action<CborWriter>? writeExtension = null, int extensionCount = 0,
             Action<CborWriter>? writeHeaders = null, bool binaryAudience = false, bool textTokenId = false, bool expired = false)
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -1384,7 +1498,7 @@ public class CwtTokenHandlerTests
             var headers = new CborWriter();
             headers.WriteStartMap(2);
             headers.WriteInt32(1); headers.WriteInt32(-7);
-            headers.WriteInt32(4); headers.WriteByteString(new byte[] { 1, 2, 3, 4 });
+            headers.WriteInt32(4); headers.WriteByteString(MockIssuer.KeyIdBytes);
             headers.WriteEndMap();
             var protectedBytes = headers.Encode();
 
