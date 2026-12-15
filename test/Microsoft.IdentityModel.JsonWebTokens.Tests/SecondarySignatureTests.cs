@@ -1288,6 +1288,70 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
         }
 
         [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SecondarySignatureOverride_LkgRetriesCallbackAfterPrimaryFailureInEarlierSnapshot(bool resultBased)
+        {
+            // Arrange
+            var configuration = Configuration(SecondaryCredentials.Key);
+            var manager = new MockConfigurationManager<BaseConfiguration>(configuration)
+            {
+                RefreshedConfiguration = configuration,
+                UseLastKnownGoodConfiguration = true
+            };
+            manager.LastKnownGoodConfiguration = Configuration();
+            manager.LastKnownGoodConfiguration = Configuration(new SymmetricSecurityKey(new byte[32]) { KeyId = "unrelated" });
+            BaseConfiguration[] snapshots = manager.GetValidLkgConfigurations();
+            Assert.Equal(2, snapshots.Length);
+
+            // The first snapshot fails primary validation; the next has no secondary key ID and needs the callback.
+            BaseConfiguration primaryFailure = snapshots[0];
+            BaseConfiguration callbackRecovery = snapshots[1];
+            var wrongPrimaryKey = KeyingMaterial.RsaSecurityKey_2048;
+            wrongPrimaryKey.KeyId = Default.AsymmetricSigningCredentials.Key.KeyId;
+            primaryFailure.SigningKeys.Clear();
+            primaryFailure.SigningKeys.Add(wrongPrimaryKey);
+
+            var seen = new List<BaseConfiguration>();
+            var policy = SecondaryParameters();
+            policy.SignatureValidator = (_, _, actualConfiguration, _) =>
+            {
+                seen.Add(actualConfiguration);
+                if (ReferenceEquals(actualConfiguration, configuration))
+                    throw new SecurityTokenSignatureKeyNotFoundException("external secondary key not available");
+
+                return SecondaryCredentials.Key;
+            };
+            var handler = new JsonWebTokenHandler();
+            var token = new JsonWebToken(handler.CreateToken(Descriptor()));
+
+            // Act / Assert
+            if (resultBased)
+            {
+                var parameters = ValidationUtils.CreateValidationParameters();
+                parameters.ConfigurationManager = manager;
+                parameters.IssuerValidatorAsync = SkipValidationValidators.SkipIssuerValidation;
+                parameters.SecondarySignatureValidationParameters = policy;
+                var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, parameters, new CallContext());
+                Assert.True(result.Succeeded, result.Succeeded ? null : result.Error.Message);
+            }
+            else
+            {
+                var parameters = ValidationUtils.CreateTokenValidationParameters();
+                parameters.ConfigurationManager = manager;
+                parameters.ValidateIssuer = false;
+                parameters.SecondarySignatureValidationParameters = policy;
+                var result = await handler.ValidateTokenAsync((SecurityToken)token, parameters);
+                Assert.True(result.IsValid, result.Exception?.ToString());
+            }
+
+            Assert.Collection(seen,
+                actual => Assert.Same(configuration, actual),
+                actual => Assert.Same(callbackRecovery, actual));
+            Assert.Same(SecondaryCredentials.Key, token.SecondarySigningKey);
+        }
+
+        [Theory]
         [InlineData(false, "key-not-found", true)]
         [InlineData(false, "invalid-signature", true)]
         [InlineData(true, "key-not-found", true)]
