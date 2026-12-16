@@ -20,6 +20,7 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
     /// For JWT, throwing <see cref="SecurityTokenSignatureKeyNotFoundException"/> or
     /// <see cref="SecurityTokenInvalidSignatureException"/> allows the existing configuration-recovery logic
     /// to retry validation when a configuration manager is configured.
+    /// Any other exception fails validation without metadata refresh or last-known-good retries.
     /// Fixed proof, encoding and algorithm-allowlist failures do not request metadata recovery.
     /// Secondary-key recovery revalidates the entire token against the candidate configuration.
     /// Each retry supplies its candidate snapshot. The delegate may instead use its own key source or cache.
