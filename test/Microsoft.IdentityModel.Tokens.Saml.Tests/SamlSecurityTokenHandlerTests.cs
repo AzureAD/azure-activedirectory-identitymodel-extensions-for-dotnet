@@ -93,10 +93,14 @@ namespace Microsoft.IdentityModel.Tokens.Saml.Tests
             var preread = await resultHandler.ValidateTokenAsync(handler.ReadToken(token), parameters, new CallContext());
 
             // Assert
-            Assert.False(result.Succeeded);
-            Assert.Contains("IDX11403:", result.Error.Message);
-            Assert.False(preread.Succeeded);
-            Assert.Contains("IDX11403:", preread.Error.Message);
+            foreach (var rejected in new[] { result, preread })
+            {
+                Assert.False(rejected.Succeeded);
+                Assert.Contains("IDX11403:", rejected.Error.Message);
+                Assert.Same(ValidationFailureType.FeatureNotSupported, rejected.Error.FailureType);
+                Assert.IsType<NotSupportedException>(rejected.Error.GetException());
+                Assert.False(TokenUtilities.IsRecoverableValidationError(rejected.Error, configContainsDecryptionKeys: false));
+            }
         }
 
         [Fact]
