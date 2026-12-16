@@ -113,8 +113,12 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
                         ? TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound
                         : TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed,
                     null);
+                // Classic validation classifies by exception type, so an unexpected failure must opt out of recovery explicitly.
                 return SecondarySignatureResult.Failure(new SignatureValidationError(
-                    new MessageDetail(LogMessages.IDX10283), failureType, ValidationError.GetCurrentStackFrame(), exception));
+                    new MessageDetail(LogMessages.IDX10283), failureType, ValidationError.GetCurrentStackFrame(), exception)
+                {
+                    IsConfigurationIndependent = failureType == SignatureValidationFailure.ValidatorThrew
+                });
             }
 
             if (key is null)

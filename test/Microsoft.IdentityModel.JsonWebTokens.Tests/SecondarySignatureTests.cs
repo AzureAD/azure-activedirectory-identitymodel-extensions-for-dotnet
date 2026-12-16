@@ -1291,6 +1291,63 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
+        public async Task SecondarySignatureOverride_UnexpectedException_DoesNotRetryLkgSnapshots(bool resultBased)
+        {
+            // Arrange
+            var configuration = Configuration(SecondaryCredentials.Key);
+            var manager = new MockConfigurationManager<BaseConfiguration>(configuration)
+            {
+                RefreshedConfiguration = configuration,
+                UseLastKnownGoodConfiguration = true
+            };
+            manager.LastKnownGoodConfiguration = Configuration(SecondaryCredentials.Key);
+            manager.LastKnownGoodConfiguration = Configuration(new SymmetricSecurityKey(new byte[32]) { KeyId = "unrelated1" });
+            manager.LastKnownGoodConfiguration = Configuration(new SymmetricSecurityKey(new byte[48]) { KeyId = "unrelated2" });
+            Assert.Equal(3, manager.GetValidLkgConfigurations().Length);
+
+            int calls = 0;
+            var policy = SecondaryParameters();
+            policy.SignatureValidator = (_, _, _, _) =>
+            {
+                calls++;
+                throw new InvalidOperationException("secondary key source unavailable");
+            };
+            var handler = new JsonWebTokenHandler();
+            var token = new JsonWebToken(handler.CreateToken(Descriptor()));
+
+            // Act
+            Exception exception;
+            if (resultBased)
+            {
+                var parameters = ValidationUtils.CreateValidationParameters();
+                parameters.ConfigurationManager = manager;
+                parameters.IssuerValidatorAsync = SkipValidationDelegates.SkipIssuerValidation;
+                parameters.SecondarySignatureValidationParameters = policy;
+                var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, parameters, new CallContext());
+                Assert.False(result.Succeeded);
+                exception = result.Error.GetException();
+            }
+            else
+            {
+                var parameters = ValidationUtils.CreateTokenValidationParameters();
+                parameters.ConfigurationManager = manager;
+                parameters.ValidateIssuer = false;
+                parameters.SecondarySignatureValidationParameters = policy;
+                var result = await handler.ValidateTokenAsync((SecurityToken)token, parameters);
+                Assert.False(result.IsValid);
+                exception = result.Exception;
+            }
+
+            // Assert
+            Assert.Equal(1, calls);
+            Assert.IsType<SecurityTokenInvalidSignatureException>(exception);
+            Assert.IsType<InvalidOperationException>(exception.InnerException);
+            Assert.Null(token.SecondarySigningKey);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
         public async Task SecondarySignatureOverride_LkgRetriesCallbackAfterPrimaryFailureInEarlierSnapshot(bool resultBased)
         {
             // Arrange
@@ -1361,6 +1418,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
         [InlineData(false, "invalid-signature", false)]
         [InlineData(true, "key-not-found", false)]
         [InlineData(true, "invalid-signature", false)]
+        [InlineData(false, "unexpected", false)]
         [InlineData(true, "unexpected", false)]
         public async Task SecondarySignatureOverride_ConfigurationRefresh_RetainsFailureSemantics(
             bool resultBased, string failure, bool acceptsRefreshedConfiguration)
