@@ -130,11 +130,25 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             if (!issuerResult.Succeeded)
                 return issuerResult.Error!.AddCurrentStackFrame();
 
+            string? canonicalString = null;
             if (validationParameters.SecondarySignatureValidationParameters is null)
             {
+                try
+                {
+                    canonicalString = samlToken.Assertion!.CanonicalString;
+                }
+                catch (Saml2SecurityTokenReadException ex)
+                {
+                    return new ValidationError(
+                        new MessageDetail(LogMessages.IDX13004),
+                        ValidationFailureType.TokenReadingFailed,
+                        ValidationError.GetCurrentStackFrame(),
+                        ex);
+                }
+
                 ValidationResult<DateTime?, ValidationError> tokenReplayResult = Validators.ValidateTokenReplayInternal(
                     samlToken.Assertion!.Conditions?.NotOnOrAfter,
-                    samlToken.Assertion!.CanonicalString!,
+                    canonicalString,
                     validationParameters,
                     callContext);
 
@@ -168,10 +182,26 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 }
             }
 
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+            {
+                try
+                {
+                    canonicalString = samlToken.Assertion.CanonicalString;
+                }
+                catch (Saml2SecurityTokenReadException ex)
+                {
+                    return new ValidationError(
+                        new MessageDetail(LogMessages.IDX13004),
+                        ValidationFailureType.TokenReadingFailed,
+                        ValidationError.GetCurrentStackFrame(),
+                        ex);
+                }
+            }
+
             var signatureResult = SamlTokenUtilities.ValidateSignature(
                 samlToken,
                 samlToken.Assertion.Signature,
-                samlToken.Assertion.CanonicalString,
+                canonicalString,
                 validationParameters,
                 configuration,
                 callContext,
@@ -212,9 +242,22 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
             if (validationParameters.SecondarySignatureValidationParameters is not null)
             {
+                try
+                {
+                    canonicalString = samlToken.Assertion.CanonicalString;
+                }
+                catch (Saml2SecurityTokenReadException ex)
+                {
+                    return new ValidationError(
+                        new MessageDetail(LogMessages.IDX13004),
+                        ValidationFailureType.TokenReadingFailed,
+                        ValidationError.GetCurrentStackFrame(),
+                        ex);
+                }
+
                 ValidationResult<DateTime?, ValidationError> tokenReplayResult = Validators.ValidateTokenReplayInternal(
                     samlToken.Assertion.Conditions?.NotOnOrAfter,
-                    samlToken.Assertion.CanonicalString,
+                    canonicalString,
                     validationParameters,
                     callContext);
 
