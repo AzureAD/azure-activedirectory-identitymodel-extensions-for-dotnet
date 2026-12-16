@@ -33,9 +33,8 @@ namespace Microsoft.IdentityModel.Tokens.Saml
                     ValidationError.GetCurrentStackFrame());
 
             if (validationParameters.SecondarySignatureValidationParameters is not null)
-                return new SignatureValidationError(
+                return ValidationError.FeatureNotSupported(
                     new MessageDetail(LogMessages.IDX11403, nameof(ValidationParameters.SecondarySignatureValidationParameters)),
-                    SignatureValidationFailure.ValidationFailed,
                     ValidationError.GetCurrentStackFrame());
 
             var tokenReadingResult = ReadSamlToken(token, callContext);
@@ -71,9 +70,8 @@ namespace Microsoft.IdentityModel.Tokens.Saml
             }
 
             if (validationParameters.SecondarySignatureValidationParameters is not null)
-                return new SignatureValidationError(
+                return ValidationError.FeatureNotSupported(
                     new MessageDetail(LogMessages.IDX11403, nameof(ValidationParameters.SecondarySignatureValidationParameters)),
-                    SignatureValidationFailure.ValidationFailed,
                     ValidationError.GetCurrentStackFrame());
 
             if (securityToken is not SamlSecurityToken samlToken)

@@ -69,6 +69,8 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
                 Exception = new SecurityTokenDecryptionFailedException(MessageDetail.Message, this, InnerException);
             else if (FailureType == ValidationFailureType.KeyWrapFailed)
                 Exception = new SecurityTokenKeyWrapException(MessageDetail.Message, this, InnerException);
+            else if (FailureType == ValidationFailureType.FeatureNotSupported)
+                Exception = new NotSupportedException(MessageDetail.Message, InnerException);
             else
                 Exception = new SecurityTokenValidationException(MessageDetail.Message, this, InnerException);
 
@@ -93,6 +95,15 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
             ValidationFailureType.NullArgument,
             stackFrame,
             null);
+
+        internal static ValidationError FeatureNotSupported(MessageDetail messageDetail, StackFrame stackFrame) => new(
+            messageDetail,
+            ValidationFailureType.FeatureNotSupported,
+            stackFrame,
+            null)
+        {
+            IsConfigurationIndependent = true
+        };
 
         /// <summary>
         /// Gets the type of validation failure that occurred.
