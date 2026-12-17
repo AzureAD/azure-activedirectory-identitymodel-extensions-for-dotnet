@@ -1363,12 +1363,17 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             Assert.Equal(2, snapshots.Length);
 
             // The first snapshot fails primary validation; the next has no secondary key ID and needs the callback.
+            // The primary resolver fails the first snapshot so no cached configuration is mutated.
             BaseConfiguration primaryFailure = snapshots[0];
             BaseConfiguration callbackRecovery = snapshots[1];
             var wrongPrimaryKey = KeyingMaterial.RsaSecurityKey_2048;
             wrongPrimaryKey.KeyId = Default.AsymmetricSigningCredentials.Key.KeyId;
-            primaryFailure.SigningKeys.Clear();
-            primaryFailure.SigningKeys.Add(wrongPrimaryKey);
+            var primaryResolved = new List<BaseConfiguration>();
+            SecurityKey ResolvePrimary(BaseConfiguration actualConfiguration)
+            {
+                primaryResolved.Add(actualConfiguration);
+                return ReferenceEquals(actualConfiguration, primaryFailure) ? wrongPrimaryKey : Default.AsymmetricSigningCredentials.Key;
+            }
 
             var seen = new List<BaseConfiguration>();
             var policy = SecondaryParameters();
@@ -1390,6 +1395,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                 parameters.ConfigurationManager = manager;
                 parameters.IssuerValidatorAsync = SkipValidationDelegates.SkipIssuerValidation;
                 parameters.SecondarySignatureValidationParameters = policy;
+                parameters.SignatureKeyResolver = (_, _, _, _, actualConfiguration, _) => ResolvePrimary(actualConfiguration);
                 var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, parameters, new CallContext());
                 Assert.True(result.Succeeded, result.Succeeded ? null : result.Error.Message);
             }
@@ -1399,10 +1405,15 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                 parameters.ConfigurationManager = manager;
                 parameters.ValidateIssuer = false;
                 parameters.SecondarySignatureValidationParameters = policy;
+                parameters.IssuerSigningKeyResolverUsingConfiguration = (_, _, _, _, actualConfiguration) => new[] { ResolvePrimary(actualConfiguration) };
                 var result = await handler.ValidateTokenAsync((SecurityToken)token, parameters);
                 Assert.True(result.IsValid, result.Exception?.ToString());
             }
 
+            Assert.Collection(primaryResolved,
+                actual => Assert.Same(configuration, actual),
+                actual => Assert.Same(primaryFailure, actual),
+                actual => Assert.Same(callbackRecovery, actual));
             Assert.Collection(seen,
                 actual => Assert.Same(configuration, actual),
                 actual => Assert.Same(callbackRecovery, actual));
