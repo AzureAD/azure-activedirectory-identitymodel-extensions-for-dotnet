@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.IdentityModel.Logging;
 using Microsoft.IdentityModel.Tokens.Experimental;
 
 #nullable enable
@@ -34,7 +35,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml
 
             if (validationParameters.SecondarySignatureValidationParameters is not null)
                 return ValidationError.FeatureNotSupported(
-                    new MessageDetail(LogMessages.IDX11403, nameof(ValidationParameters.SecondarySignatureValidationParameters)),
+                    new MessageDetail(LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(ValidationParameters.SecondarySignatureValidationParameters))),
                     ValidationError.GetCurrentStackFrame());
 
             var tokenReadingResult = ReadSamlToken(token, callContext);
@@ -71,7 +72,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml
 
             if (validationParameters.SecondarySignatureValidationParameters is not null)
                 return ValidationError.FeatureNotSupported(
-                    new MessageDetail(LogMessages.IDX11403, nameof(ValidationParameters.SecondarySignatureValidationParameters)),
+                    new MessageDetail(LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(ValidationParameters.SecondarySignatureValidationParameters))),
                     ValidationError.GetCurrentStackFrame());
 
             if (securityToken is not SamlSecurityToken samlToken)
