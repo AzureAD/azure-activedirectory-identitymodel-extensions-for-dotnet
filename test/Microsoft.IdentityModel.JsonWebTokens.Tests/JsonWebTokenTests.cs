@@ -796,19 +796,22 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             TestUtilities.AssertFailIfErrors(context);
         }
 
-        public static TheoryData<string> InvalidIntegerArrayTheoryData => new TheoryData<string>
+        public static TheoryData<string> InvalidIntegerArrayTheoryData
         {
-            { "[\"a\"]" },
-            { "[true]" },
-            { "[false]" },
-            { "[null]" },
-            { "[1,\"2\"]" },
-            { "[\"1\",2]" },
-            { "[{}]" },
-            { "[[1]]" },
-            { "[1.5]" },
-            { "[\"1\"]" }
-        };
+            get
+            {
+                var theoryData = new TheoryData<string>();
+                foreach (string invalidValue in new[] { "\"a\"", "\"1\"", "true", "false", "null", "{}", "[1]", "1.5" })
+                {
+                    theoryData.Add("[" + invalidValue + "]");
+                    theoryData.Add("[" + invalidValue + ",2]");
+                    theoryData.Add("[1," + invalidValue + ",3]");
+                    theoryData.Add("[1," + invalidValue + "]");
+                }
+
+                return theoryData;
+            }
+        }
 
         public static TheoryData<string, bool, int[]> IntArrayValueTheoryData
         {
@@ -860,7 +863,9 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                     theoryData.Add(json, false, null);
 
                 theoryData.Add("[9223372036854775808]", false, null);
+                theoryData.Add("[-9223372036854775809]", false, null);
                 theoryData.Add("[1,2]", true, new[] { 1L, 2L });
+                theoryData.Add("[2147483648,-2147483649]", true, new[] { 2147483648L, -2147483649L });
                 theoryData.Add("[9223372036854775807,-9223372036854775808]", true, new[] { long.MaxValue, long.MinValue });
                 theoryData.Add("[0]", true, new[] { 0L });
                 theoryData.Add("[-1]", true, new[] { -1L });
