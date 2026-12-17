@@ -148,6 +148,8 @@ const Microsoft.IdentityModel.Tokens.LogMessages.IDX10725 = "IDX10725: Unable to
 *REMOVED*Microsoft.IdentityModel.Tokens.TokenValidationParameters.IssuerValidatorAsync.get -> Microsoft.IdentityModel.Tokens.IssuerValidatorAsync
 *REMOVED*Microsoft.IdentityModel.Tokens.TokenValidationParameters.IssuerValidatorAsync.set -> void
 *REMOVED*virtual Microsoft.IdentityModel.Tokens.IssuerValidatorAsync.Invoke(string issuer, Microsoft.IdentityModel.Tokens.SecurityToken securityToken, Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters) -> System.Threading.Tasks.ValueTask<string>
+*REMOVED*const Microsoft.IdentityModel.Tokens.LogMessages.IDX10100 = "IDX10100: ClockSkew must be greater than TimeSpan.Zero. value: '{0}'" -> string
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10100 = "IDX10100: ClockSkew must be greater than or equal to TimeSpan.Zero. value: '{0}'" -> string
 const Microsoft.IdentityModel.Telemetry.TelemetryConstants.SignatureTypeTag = "SignatureType" -> string
 const Microsoft.IdentityModel.Telemetry.TelemetryConstants.PrimarySignature = "Primary" -> string
 const Microsoft.IdentityModel.Telemetry.TelemetryConstants.SecondarySignature = "Secondary" -> string
