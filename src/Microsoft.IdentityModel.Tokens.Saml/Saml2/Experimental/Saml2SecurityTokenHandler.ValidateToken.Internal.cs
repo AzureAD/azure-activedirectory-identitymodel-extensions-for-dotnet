@@ -154,10 +154,14 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 }
             }
 
+            var signatureCanonicalStringResult = ReadCanonicalString(samlToken.Assertion!);
+            if (!signatureCanonicalStringResult.Succeeded)
+                return signatureCanonicalStringResult.Error!.AddCurrentStackFrame();
+
             var signatureResult = SamlTokenUtilities.ValidateSignature(
                 samlToken,
                 samlToken.Assertion.Signature,
-                samlToken.Assertion.CanonicalString,
+                signatureCanonicalStringResult.Result!,
                 validationParameters,
                 configuration,
                 callContext,
@@ -203,6 +207,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
             if (!conditionsResult.Result)
             {
+                var canonicalStringResult = ReadCanonicalString(samlToken.Assertion);
+                if (!canonicalStringResult.Succeeded)
+                    return canonicalStringResult.Error!.AddCurrentStackFrame();
+
                 ValidationResult<DateTime?, ValidationError> tokenReplayResult = Validators.ValidateTokenReplayInternal(
                     samlToken.Assertion.Conditions?.NotOnOrAfter,
                     samlToken.Assertion.CanonicalString!,
@@ -222,6 +230,22 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
                 ValidatedSignatureKey = signatureResult.Result,
                 ValidatedSecondarySignatureKey = secondarySigningKey
             };
+
+            static ValidationResult<string, ValidationError> ReadCanonicalString(Saml2Assertion assertion)
+            {
+                try
+                {
+                    return assertion.CanonicalString;
+                }
+                catch (Saml2SecurityTokenReadException ex)
+                {
+                    return new ValidationError(
+                        new MessageDetail(LogMessages.IDX13004),
+                        ValidationFailureType.TokenReadingFailed,
+                        ValidationError.GetCurrentStackFrame(),
+                        ex);
+                }
+            }
         }
 
         /// <summary>
