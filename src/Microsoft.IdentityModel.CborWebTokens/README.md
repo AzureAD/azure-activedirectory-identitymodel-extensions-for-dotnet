@@ -98,6 +98,8 @@ re-encoding therefore cannot replay the same signed content.
 The built-in replay cache stores each entry until `exp`, but lifetime validation accepts the token until
 `exp + ClockSkew`. When `ValidateTokenReplay` is true and `TokenReplayCache` is set without a
 `TokenReplayValidator`, `ClockSkew` must therefore be zero.
+Secondary-signature configuration and proof access are internal and available only to friend assemblies.
+They are not part of this package's public API.
 When `SecondarySignatureValidationParameters` is set, the handler validates a secondary signature,
 the same as `JsonWebTokenHandler`. This experimental profile is not defined by an RFC or by an issuer:
 

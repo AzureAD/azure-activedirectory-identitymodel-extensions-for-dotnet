@@ -94,7 +94,7 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
         /// Unlike <see cref="SecurityToken.SecondarySigningKey"/>, this value belongs to this result and is not changed
         /// by later or concurrent validation of the same token instance.
         /// </remarks>
-        public SecurityKey? ValidatedSecondarySignatureKey { get; internal set; }
+        internal SecurityKey? ValidatedSecondarySignatureKey { get; set; }
         #endregion
 
         #region Claims

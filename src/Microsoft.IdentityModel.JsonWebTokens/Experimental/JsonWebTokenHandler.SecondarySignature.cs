@@ -8,6 +8,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.IdentityModel.JsonWebTokens.Experimental;
 using Microsoft.IdentityModel.Logging;
 using Microsoft.IdentityModel.Telemetry;
 using Microsoft.IdentityModel.Tokens;
@@ -226,6 +227,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 && keyId is string recoveryKeyId && !string.IsNullOrEmpty(recoveryKeyId))
             {
                 result.Error.ConfigurationRecoveryKeyId = recoveryKeyId;
+                result.Error.ConfigurationRecoveryUsesSignatureValidator = parameters.SignatureValidator is not null;
             }
 
             return result;

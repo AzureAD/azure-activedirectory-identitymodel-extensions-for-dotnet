@@ -7,6 +7,7 @@ using System.ComponentModel;
 using System.Security.Claims;
 using Microsoft.IdentityModel.Abstractions;
 using Microsoft.IdentityModel.Logging;
+using Microsoft.IdentityModel.Tokens.Experimental;
 
 namespace Microsoft.IdentityModel.Tokens
 {
@@ -153,7 +154,7 @@ namespace Microsoft.IdentityModel.Tokens
         /// Defaults to null, which ignores secondary signature metadata.
         /// When set, present secondary metadata is rejected if trusted keys and algorithms are not configured.
         /// </summary>
-        public SecondarySignatureValidationParameters SecondarySignatureValidationParameters { get; set; }
+        internal SecondarySignatureValidationParameters SecondarySignatureValidationParameters { get; set; }
 
         /// <summary>
         /// Gets or sets a delegate used to validate the cryptographic algorithm used.

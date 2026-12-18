@@ -515,6 +515,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml
             if (null == tokenDescriptor)
                 throw LogArgumentNullException(nameof(tokenDescriptor));
 
+            if (tokenDescriptor.SecondarySigningCredentials is not null)
+                throw LogExceptionMessage(new NotSupportedException(FormatInvariant(
+                    LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(SecurityTokenDescriptor.SecondarySigningCredentials)))));
+
             var statements = CreateStatements(tokenDescriptor, authenticationInformation);
             var conditions = CreateConditions(tokenDescriptor);
             var advice = CreateAdvice(tokenDescriptor);
@@ -1188,6 +1192,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml
             if (validationParameters == null)
                 throw LogArgumentNullException(nameof(validationParameters));
 
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+                throw LogExceptionMessage(new NotSupportedException(FormatInvariant(
+                    LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(TokenValidationParameters.SecondarySignatureValidationParameters)))));
+
             validationParameters = SamlTokenUtilities.PopulateValidationParametersWithCurrentConfigurationAsync(validationParameters).ConfigureAwait(false).GetAwaiter()
                 .GetResult();
 
@@ -1211,6 +1219,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml
 
                 if (validationParameters == null)
                     throw LogArgumentNullException(nameof(validationParameters));
+
+                if (validationParameters.SecondarySignatureValidationParameters is not null)
+                    throw LogExceptionMessage(new NotSupportedException(FormatInvariant(
+                        LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(TokenValidationParameters.SecondarySignatureValidationParameters)))));
 
                 if (token.Length > MaximumTokenSizeInBytes)
                     throw LogExceptionMessage(new ArgumentException(FormatInvariant(TokenLogMessages.IDX10209, LogHelper.MarkAsNonPII(token.Length), LogHelper.MarkAsNonPII(MaximumTokenSizeInBytes))));
@@ -1257,6 +1269,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml
 
             if (validationParameters == null)
                 throw LogArgumentNullException(nameof(validationParameters));
+
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+                throw LogExceptionMessage(new NotSupportedException(FormatInvariant(
+                    LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(TokenValidationParameters.SecondarySignatureValidationParameters)))));
 
             if (token.Length > MaximumTokenSizeInBytes)
                 throw LogExceptionMessage(new ArgumentException(FormatInvariant(TokenLogMessages.IDX10209, LogHelper.MarkAsNonPII(token.Length), LogHelper.MarkAsNonPII(MaximumTokenSizeInBytes))));

@@ -1,4 +1,0 @@
-Microsoft.IdentityModel.JsonWebTokens.SecondarySignatureClaimNames
-const Microsoft.IdentityModel.JsonWebTokens.SecondarySignatureClaimNames.Algorithm = "xms_alg2" -> string
-const Microsoft.IdentityModel.JsonWebTokens.SecondarySignatureClaimNames.KeyId = "xms_kid2" -> string
-const Microsoft.IdentityModel.JsonWebTokens.SecondarySignatureClaimNames.Signature = "xms_sig2" -> string
