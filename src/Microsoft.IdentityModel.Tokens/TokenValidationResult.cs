@@ -246,7 +246,7 @@ namespace Microsoft.IdentityModel.Tokens
         /// Unlike <see cref="SecurityToken.SecondarySigningKey"/>, it belongs to this result and is not changed
         /// by later or concurrent validation of the same token instance.
         /// </remarks>
-        public SecurityKey? SecondarySigningKey { get; internal set; }
+        internal SecurityKey? SecondarySigningKey { get; set; }
 #nullable restore
 
         /// <summary>

@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.IdentityModel.JsonWebTokens.Experimental;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.TestUtils;
@@ -114,6 +115,61 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
                 secondaryKeys: [key, SecondaryCredentials.Key]);
             Assert.Equal(2, factory.CreationCount);
             Assert.Equal(0, factory.ReleaseCount);
+        }
+
+        [Fact]
+        public async Task CustomSecondaryProvider_WithoutOffsetOverload_VerifiesPooledBuffers()
+        {
+            // Arrange
+            var factory = new ExactArraySignatureProviderFactory();
+            var key = new SymmetricSecurityKey(((SymmetricSecurityKey)SecondaryCredentials.Key).Key)
+            {
+                KeyId = SecondaryCredentials.Key.KeyId,
+                CryptoProviderFactory = factory
+            };
+
+            // Act / Assert
+            await AssertValidation(new JsonWebTokenHandler().CreateToken(Descriptor()), true, SecondaryParameters(),
+                secondaryKeys: [key]);
+            Assert.Equal(2, factory.VerifyCount);
+        }
+
+        private sealed class ExactArraySignatureProviderFactory : CryptoProviderFactory
+        {
+            public int VerifyCount { get; private set; }
+
+            public override SignatureProvider CreateForVerifying(SecurityKey key, string algorithm) =>
+                new ExactArraySignatureProvider(key, algorithm, this);
+
+            public override void ReleaseSignatureProvider(SignatureProvider signatureProvider) => signatureProvider.Dispose();
+
+            // Implements only the required overload, so the base offset overload throws NotImplementedException.
+            private sealed class ExactArraySignatureProvider : SignatureProvider
+            {
+                private readonly SymmetricSignatureProvider _inner;
+                private readonly ExactArraySignatureProviderFactory _factory;
+
+                internal ExactArraySignatureProvider(SecurityKey key, string algorithm, ExactArraySignatureProviderFactory factory)
+                    : base(key, algorithm)
+                {
+                    _inner = new SymmetricSignatureProvider(key, algorithm, false);
+                    _factory = factory;
+                }
+
+                public override bool Verify(byte[] input, byte[] signature)
+                {
+                    _factory.VerifyCount++;
+                    return _inner.Verify(input, signature);
+                }
+
+                public override byte[] Sign(byte[] input) => throw new NotSupportedException();
+
+                protected override void Dispose(bool disposing)
+                {
+                    if (disposing)
+                        _inner.Dispose();
+                }
+            }
         }
 
         [Theory]
@@ -1178,6 +1234,192 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
         }
 
         [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SecondarySignatureOverride_LkgRetriesCallbackWithoutConfigurationKey(bool resultBased)
+        {
+            // Arrange
+            var configuration = Configuration(SecondaryCredentials.Key);
+            // The LKG snapshot has no key with the secondary key ID; the callback resolves an external key.
+            var lkg = Configuration();
+            var manager = new MockConfigurationManager<BaseConfiguration>(configuration)
+            {
+                RefreshedConfiguration = configuration,
+                UseLastKnownGoodConfiguration = true
+            };
+            manager.LastKnownGoodConfiguration = lkg;
+            var seen = new List<BaseConfiguration>();
+            var policy = SecondaryParameters();
+            policy.SignatureValidator = (_, _, actualConfiguration, _) =>
+            {
+                seen.Add(actualConfiguration);
+                if (ReferenceEquals(actualConfiguration, configuration))
+                    throw new SecurityTokenSignatureKeyNotFoundException("external secondary key not available");
+
+                return SecondaryCredentials.Key;
+            };
+            var handler = new JsonWebTokenHandler();
+            var token = new JsonWebToken(handler.CreateToken(Descriptor()));
+
+            // Act / Assert
+            if (resultBased)
+            {
+                var parameters = ValidationUtils.CreateValidationParameters();
+                parameters.ConfigurationManager = manager;
+                parameters.IssuerValidatorAsync = SkipValidationValidators.SkipIssuerValidation;
+                parameters.SecondarySignatureValidationParameters = policy;
+                var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, parameters, new CallContext());
+                Assert.True(result.Succeeded, result.Succeeded ? null : result.Error.Message);
+            }
+            else
+            {
+                var parameters = ValidationUtils.CreateTokenValidationParameters();
+                parameters.ConfigurationManager = manager;
+                parameters.ValidateIssuer = false;
+                parameters.SecondarySignatureValidationParameters = policy;
+                var result = await handler.ValidateTokenAsync((SecurityToken)token, parameters);
+                Assert.True(result.IsValid, result.Exception?.ToString());
+            }
+
+            Assert.Collection(seen,
+                actual => Assert.Same(configuration, actual),
+                actual => Assert.Same(lkg, actual));
+            Assert.Same(SecondaryCredentials.Key, token.SecondarySigningKey);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SecondarySignatureOverride_UnexpectedException_DoesNotRetryLkgSnapshots(bool resultBased)
+        {
+            // Arrange
+            var configuration = Configuration(SecondaryCredentials.Key);
+            var manager = new MockConfigurationManager<BaseConfiguration>(configuration)
+            {
+                RefreshedConfiguration = configuration,
+                UseLastKnownGoodConfiguration = true
+            };
+            manager.LastKnownGoodConfiguration = Configuration(SecondaryCredentials.Key);
+            manager.LastKnownGoodConfiguration = Configuration(new SymmetricSecurityKey(new byte[32]) { KeyId = "unrelated1" });
+            manager.LastKnownGoodConfiguration = Configuration(new SymmetricSecurityKey(new byte[48]) { KeyId = "unrelated2" });
+            Assert.Equal(3, manager.GetValidLkgConfigurations().Length);
+
+            int calls = 0;
+            var policy = SecondaryParameters();
+            policy.SignatureValidator = (_, _, _, _) =>
+            {
+                calls++;
+                throw new InvalidOperationException("secondary key source unavailable");
+            };
+            var handler = new JsonWebTokenHandler();
+            var token = new JsonWebToken(handler.CreateToken(Descriptor()));
+
+            // Act
+            Exception exception;
+            if (resultBased)
+            {
+                var parameters = ValidationUtils.CreateValidationParameters();
+                parameters.ConfigurationManager = manager;
+                parameters.IssuerValidatorAsync = SkipValidationValidators.SkipIssuerValidation;
+                parameters.SecondarySignatureValidationParameters = policy;
+                var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, parameters, new CallContext());
+                Assert.False(result.Succeeded);
+                exception = result.Error.GetException();
+            }
+            else
+            {
+                var parameters = ValidationUtils.CreateTokenValidationParameters();
+                parameters.ConfigurationManager = manager;
+                parameters.ValidateIssuer = false;
+                parameters.SecondarySignatureValidationParameters = policy;
+                var result = await handler.ValidateTokenAsync((SecurityToken)token, parameters);
+                Assert.False(result.IsValid);
+                exception = result.Exception;
+            }
+
+            // Assert
+            Assert.Equal(1, calls);
+            Assert.IsType<SecurityTokenInvalidSignatureException>(exception);
+            Assert.IsType<InvalidOperationException>(exception.InnerException);
+            Assert.Null(token.SecondarySigningKey);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SecondarySignatureOverride_LkgRetriesCallbackAfterPrimaryFailureInEarlierSnapshot(bool resultBased)
+        {
+            // Arrange
+            var configuration = Configuration(SecondaryCredentials.Key);
+            var manager = new MockConfigurationManager<BaseConfiguration>(configuration)
+            {
+                RefreshedConfiguration = configuration,
+                UseLastKnownGoodConfiguration = true
+            };
+            manager.LastKnownGoodConfiguration = Configuration();
+            manager.LastKnownGoodConfiguration = Configuration(new SymmetricSecurityKey(new byte[32]) { KeyId = "unrelated" });
+            BaseConfiguration[] snapshots = manager.GetValidLkgConfigurations();
+            Assert.Equal(2, snapshots.Length);
+
+            // The first snapshot fails primary validation; the next has no secondary key ID and needs the callback.
+            // The primary resolver fails the first snapshot so no cached configuration is mutated.
+            BaseConfiguration primaryFailure = snapshots[0];
+            BaseConfiguration callbackRecovery = snapshots[1];
+            var wrongPrimaryKey = KeyingMaterial.RsaSecurityKey_2048;
+            wrongPrimaryKey.KeyId = Default.AsymmetricSigningCredentials.Key.KeyId;
+            var primaryResolved = new List<BaseConfiguration>();
+            SecurityKey ResolvePrimary(BaseConfiguration actualConfiguration)
+            {
+                primaryResolved.Add(actualConfiguration);
+                return ReferenceEquals(actualConfiguration, primaryFailure) ? wrongPrimaryKey : Default.AsymmetricSigningCredentials.Key;
+            }
+
+            var seen = new List<BaseConfiguration>();
+            var policy = SecondaryParameters();
+            policy.SignatureValidator = (_, _, actualConfiguration, _) =>
+            {
+                seen.Add(actualConfiguration);
+                if (ReferenceEquals(actualConfiguration, configuration))
+                    throw new SecurityTokenSignatureKeyNotFoundException("external secondary key not available");
+
+                return SecondaryCredentials.Key;
+            };
+            var handler = new JsonWebTokenHandler();
+            var token = new JsonWebToken(handler.CreateToken(Descriptor()));
+
+            // Act / Assert
+            if (resultBased)
+            {
+                var parameters = ValidationUtils.CreateValidationParameters();
+                parameters.ConfigurationManager = manager;
+                parameters.IssuerValidatorAsync = SkipValidationValidators.SkipIssuerValidation;
+                parameters.SecondarySignatureValidationParameters = policy;
+                parameters.SignatureKeyResolver = new ConfigurationKeyResolver(ResolvePrimary);
+                var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(token, parameters, new CallContext());
+                Assert.True(result.Succeeded, result.Succeeded ? null : result.Error.Message);
+            }
+            else
+            {
+                var parameters = ValidationUtils.CreateTokenValidationParameters();
+                parameters.ConfigurationManager = manager;
+                parameters.ValidateIssuer = false;
+                parameters.SecondarySignatureValidationParameters = policy;
+                parameters.IssuerSigningKeyResolverUsingConfiguration = (_, _, _, _, actualConfiguration) => new[] { ResolvePrimary(actualConfiguration) };
+                var result = await handler.ValidateTokenAsync((SecurityToken)token, parameters);
+                Assert.True(result.IsValid, result.Exception?.ToString());
+            }
+
+            Assert.Collection(primaryResolved,
+                actual => Assert.Same(configuration, actual),
+                actual => Assert.Same(primaryFailure, actual),
+                actual => Assert.Same(callbackRecovery, actual));
+            Assert.Collection(seen,
+                actual => Assert.Same(configuration, actual),
+                actual => Assert.Same(callbackRecovery, actual));
+            Assert.Same(SecondaryCredentials.Key, token.SecondarySigningKey);
+        }
+
+        [Theory]
         [InlineData(false, "key-not-found", true)]
         [InlineData(false, "invalid-signature", true)]
         [InlineData(true, "key-not-found", true)]
@@ -1186,6 +1428,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
         [InlineData(false, "invalid-signature", false)]
         [InlineData(true, "key-not-found", false)]
         [InlineData(true, "invalid-signature", false)]
+        [InlineData(false, "unexpected", false)]
         [InlineData(true, "unexpected", false)]
         public async Task SecondarySignatureOverride_ConfigurationRefresh_RetainsFailureSemantics(
             bool resultBased, string failure, bool acceptsRefreshedConfiguration)
@@ -2158,6 +2401,17 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             public bool TryAdd(string securityToken, DateTime expiresOn) => _tokens.Add(securityToken);
 
             public bool TryFind(string securityToken) => _tokens.Contains(securityToken);
+        }
+
+        private sealed class ConfigurationKeyResolver(Func<BaseConfiguration, SecurityKey> resolve) : ISignatureKeyResolver
+        {
+            public SecurityKey ResolveSignatureKey(
+                string token,
+                SecurityToken securityToken,
+                string kid,
+                ValidationParameters validationParameters,
+                BaseConfiguration configuration,
+                CallContext callContext) => resolve(configuration);
         }
     }
 }

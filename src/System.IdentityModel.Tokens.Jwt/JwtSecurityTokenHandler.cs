@@ -605,6 +605,10 @@ namespace System.IdentityModel.Tokens.Jwt
 
         private JwtSecurityToken CreateJwtSecurityTokenPrivate(SecurityTokenDescriptor tokenDescriptor)
         {
+            if (tokenDescriptor.SecondarySigningCredentials is not null)
+                throw LogHelper.LogExceptionMessage(new NotSupportedException(LogHelper.FormatInvariant(
+                    LogMessages.IDX12743, LogHelper.MarkAsNonPII(nameof(SecurityTokenDescriptor.SecondarySigningCredentials)))));
+
             DateTime? expires = tokenDescriptor.Expires;
             DateTime? issuedAt = tokenDescriptor.IssuedAt;
             DateTime? notBefore = tokenDescriptor.NotBefore;
@@ -835,6 +839,10 @@ namespace System.IdentityModel.Tokens.Jwt
 
             if (validationParameters == null)
                 throw LogHelper.LogArgumentNullException(nameof(validationParameters));
+
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+                throw LogHelper.LogExceptionMessage(new NotSupportedException(LogHelper.FormatInvariant(
+                    LogMessages.IDX12743, LogHelper.MarkAsNonPII(nameof(TokenValidationParameters.SecondarySignatureValidationParameters)))));
 
             if (token.Length > MaximumTokenSizeInBytes)
                 throw LogHelper.LogExceptionMessage(new ArgumentException(LogHelper.FormatInvariant(TokenLogMessages.IDX10209, LogHelper.MarkAsNonPII(token.Length), LogHelper.MarkAsNonPII(MaximumTokenSizeInBytes))));

@@ -720,12 +720,14 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                         validationParameters.RefreshBeforeValidation = false;
                         validationParameters.ValidateWithLKG = true;
                         var recoverableException = tokenValidationResult.Exception;
-                        string secondaryKeyId = (recoverableException as SecurityTokenException)?.ValidationError?.ConfigurationRecoveryKeyId;
+                        Tokens.Experimental.ValidationError recoverableError = (recoverableException as SecurityTokenException)?.ValidationError;
+                        string secondaryKeyId = recoverableError?.ConfigurationRecoveryKeyId;
 
                         foreach (BaseConfiguration lkgConfiguration in validationParameters.ConfigurationManager.GetValidLkgConfigurations())
                         {
                             if (secondaryKeyId is not null
-                                ? TokenUtilities.IsRecoverableSecondarySignatureConfiguration(secondaryKeyId, currentConfiguration, lkgConfiguration)
+                                ? TokenUtilities.IsRecoverableSecondarySignatureConfiguration(
+                                    secondaryKeyId, currentConfiguration, lkgConfiguration, recoverableError.ConfigurationRecoveryUsesSignatureValidator)
                                 : !lkgConfiguration.Equals(currentConfiguration)
                                     && TokenUtilities.IsRecoverableConfiguration(jsonWebToken.Kid, currentConfiguration, lkgConfiguration, recoverableException))
                             {
