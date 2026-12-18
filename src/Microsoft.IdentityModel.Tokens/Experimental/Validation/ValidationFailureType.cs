@@ -87,6 +87,10 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
         /// </summary>
         public static readonly ValidationFailureType SignedInfoNull = new SignedInfoNullFailure("SignedInfoNull");
         private class SignedInfoNullFailure : ValidationFailureType { internal SignedInfoNullFailure(string name) : base(name) { } }
+
+        // The handler does not support a configured setting, so a new configuration cannot resolve the failure.
+        internal static readonly ValidationFailureType FeatureNotSupported = new FeatureNotSupportedFailure("FeatureNotSupported");
+        private class FeatureNotSupportedFailure : ValidationFailureType { internal FeatureNotSupportedFailure(string name) : base(name) { } }
     }
 
     /// <summary>

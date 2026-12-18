@@ -5,6 +5,7 @@ using System;
 using System.Globalization;
 using System.Security.Claims;
 using System.Xml;
+using Microsoft.IdentityModel.Tokens.Saml2.Experimental;
 using Microsoft.IdentityModel.Xml;
 using static Microsoft.IdentityModel.Logging.LogHelper;
 

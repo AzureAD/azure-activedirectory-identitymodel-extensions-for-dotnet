@@ -4,7 +4,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace Microsoft.IdentityModel.Tokens
+namespace Microsoft.IdentityModel.Tokens.Experimental
 {
     /// <summary>
     /// Configures validation of a secondary JWT or SAML2 signature.
@@ -13,7 +13,7 @@ namespace Microsoft.IdentityModel.Tokens
     /// By default, secondary signing keys are resolved from the trusted configuration snapshot used for primary validation.
     /// A configured signature validator may use application-owned key discovery without a configuration.
     /// </summary>
-    public class SecondarySignatureValidationParameters
+    internal class SecondarySignatureValidationParameters
     {
         /// <summary>
         /// Initializes a new instance.

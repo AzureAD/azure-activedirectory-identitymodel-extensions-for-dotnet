@@ -154,13 +154,15 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     validationParameters.ValidateWithLKG = true;
                     ValidationFailureType failureType = result.Error!.FailureType;
                     string? secondaryKeyId = result.Error.ConfigurationRecoveryKeyId;
+                    bool secondaryUsesSignatureValidator = result.Error.ConfigurationRecoveryUsesSignatureValidator;
 
                     BaseConfiguration[] validConfigurations = validationParameters.ConfigurationManager.GetValidLkgConfigurations();
                     for (int i = 0; i < validConfigurations.Length; i++)
                     {
                         BaseConfiguration lkgConfiguration = validConfigurations[i];
                         if (secondaryKeyId is not null
-                            ? TokenUtilities.IsRecoverableSecondarySignatureConfiguration(secondaryKeyId, currentConfiguration, lkgConfiguration)
+                            ? TokenUtilities.IsRecoverableSecondarySignatureConfiguration(
+                                secondaryKeyId, currentConfiguration, lkgConfiguration, secondaryUsesSignatureValidator)
                             : TokenUtilities.IsRecoverableConfigurationAndExceptionType(
                                 jsonWebToken.Kid, currentConfiguration, lkgConfiguration, failureType))
                         {
