@@ -13,7 +13,7 @@ using Microsoft.IdentityModel.Tokens.Experimental;
 using Microsoft.IdentityModel.Tokens.Saml;
 using Microsoft.IdentityModel.Xml;
 
-namespace Microsoft.IdentityModel.Tokens.Saml2
+namespace Microsoft.IdentityModel.Tokens.Saml2.Experimental
 {
     // Provisional custom assertion-only profile, not a second XMLDSig signature.
     internal static class Saml2SecondarySignature

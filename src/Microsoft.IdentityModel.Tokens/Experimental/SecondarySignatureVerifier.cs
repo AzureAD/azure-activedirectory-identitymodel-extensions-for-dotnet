@@ -6,9 +6,8 @@ using System;
 using System.Security.Cryptography;
 using Microsoft.IdentityModel.Logging;
 using Microsoft.IdentityModel.Telemetry;
-using Microsoft.IdentityModel.Tokens.Experimental;
 
-namespace Microsoft.IdentityModel.Tokens
+namespace Microsoft.IdentityModel.Tokens.Experimental
 {
     /// <summary>
     /// The outcome of validating a secondary signature: an error, the validated key, or neither when no proof was present.
@@ -114,8 +113,12 @@ namespace Microsoft.IdentityModel.Tokens
                         ? TelemetryConstants.SignatureValidationErrors.SigningKeyNotFound
                         : TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed,
                     null);
+                // Classic validation classifies by exception type, so an unexpected failure must opt out of recovery explicitly.
                 return SecondarySignatureResult.Failure(new SignatureValidationError(
-                    new MessageDetail(LogMessages.IDX10283), failureType, ValidationError.GetCurrentStackFrame(), exception));
+                    new MessageDetail(LogMessages.IDX10283), failureType, ValidationError.GetCurrentStackFrame(), exception)
+                {
+                    IsConfigurationIndependent = failureType == SignatureValidationFailure.ValidatorThrew
+                });
             }
 
             if (key is null)
@@ -263,10 +266,21 @@ namespace Microsoft.IdentityModel.Tokens
 
                 providerFailure = TelemetryConstants.SignatureValidationErrors.SignatureVerificationFailed;
 
-                // Custom providers need not implement the offset overload, so use it only for pooled buffers.
-                verified = signingInputLength == signingInput.Length && signatureLength == signature.Length
-                    ? provider.Verify(signingInput, signature)
-                    : provider.Verify(signingInput, 0, signingInputLength, signature, 0, signatureLength);
+                // Custom providers need implement only Verify(byte[], byte[]); the offset overload is optional.
+                // Pooled buffers are longer than their contents, so copy them unless the built-in provider is exact.
+                if (signingInputLength == signingInput.Length && signatureLength == signature.Length)
+                {
+                    verified = provider.Verify(signingInput, signature);
+                }
+                else if (provider.GetType() == typeof(AsymmetricSignatureProvider) || provider.GetType() == typeof(SymmetricSignatureProvider))
+                {
+                    verified = provider.Verify(signingInput, 0, signingInputLength, signature, 0, signatureLength);
+                }
+                else
+                {
+                    verified = provider.Verify(
+                        signingInput.AsSpan(0, signingInputLength).ToArray(), signature.AsSpan(0, signatureLength).ToArray());
+                }
             }
 #pragma warning disable CA1031 // Contain provider failures while retaining retries for expected candidate crypto failures.
             catch (Exception exception)

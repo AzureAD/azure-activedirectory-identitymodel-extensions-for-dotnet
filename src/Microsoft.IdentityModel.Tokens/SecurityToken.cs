@@ -55,7 +55,7 @@ namespace Microsoft.IdentityModel.Tokens
         /// is validated concurrently. Prefer <see cref="TokenValidationResult.SecondarySigningKey"/> or
         /// <see cref="Experimental.ValidatedToken.ValidatedSecondarySignatureKey"/>, which belong to one validation result.
         /// </remarks>
-        public SecurityKey? SecondarySigningKey { get; internal set; }
+        internal SecurityKey? SecondarySigningKey { get; set; }
 #nullable restore
 
         /// <summary>

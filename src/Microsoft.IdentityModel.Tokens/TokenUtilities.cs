@@ -298,11 +298,13 @@ namespace Microsoft.IdentityModel.Tokens
         }
 
         internal static bool IsRecoverableSecondarySignatureConfiguration(
-            string keyId, BaseConfiguration currentConfiguration, BaseConfiguration lkgConfiguration)
+            string keyId, BaseConfiguration currentConfiguration, BaseConfiguration lkgConfiguration, bool usesSignatureValidator)
         {
             // Full token validation still runs; any matching candidate in a distinct snapshot may repair the failure.
+            // A SignatureValidator may resolve keys outside SigningKeys, so only default verification filters by key ID.
             return !ReferenceEquals(currentConfiguration, lkgConfiguration)
-                && lkgConfiguration.SigningKeys.Any(key => string.Equals(key.KeyId, keyId, StringComparison.Ordinal));
+                && (usesSignatureValidator
+                    || lkgConfiguration.SigningKeys.Any(key => string.Equals(key.KeyId, keyId, StringComparison.Ordinal)));
         }
 
         /// <summary>
