@@ -310,6 +310,104 @@ namespace Microsoft.IdentityModel.Tokens.TokenValidation.Tests
         #endregion
 
         #region TokenReplay
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task TokenReplayDoesNotRunWhenSignatureOrSigningKeyIsInvalid(bool rejectSigningKey)
+        {
+            // Arrange
+            var handler = new SamlSecurityTokenHandler();
+            string serializedToken = handler.WriteToken(handler.CreateToken(new SecurityTokenDescriptor
+            {
+                Audience = Default.Audience,
+                Issuer = Default.Issuer,
+                SigningCredentials = Default.AsymmetricSigningCredentials,
+                Subject = Default.ClaimsIdentityLongNames
+            }));
+            var validationParameters = ValidationUtils.CreateValidationParameters(
+                signingKeys: rejectSigningKey ? null : [KeyingMaterial.RsaSecurityKey2]);
+            var replayCache = new Mock<ITokenReplayCache>();
+            replayCache.Setup(cache => cache.TryAdd(It.IsAny<string>(), It.IsAny<DateTime>())).Returns(true);
+            validationParameters.TokenReplayCache = replayCache.Object;
+            var replayValidator = new Mock<ITokenReplayValidator>();
+            replayValidator.Setup(validator => validator.ValidateTokenReplay(
+                It.IsAny<DateTime?>(), It.IsAny<string>(), validationParameters, It.IsAny<CallContext>()))
+                .Returns((DateTime? expires, string token, ValidationParameters parameters, CallContext callContext) =>
+                    Validators.ValidateTokenReplay(expires, token, parameters, callContext));
+            validationParameters.TokenReplayValidator = replayValidator.Object;
+
+            if (rejectSigningKey)
+            {
+                var signingKeyValidator = new Mock<ISignatureKeyValidator>();
+                signingKeyValidator.Setup(validator => validator.ValidateSignatureKey(
+                    It.IsAny<SecurityKey>(), It.IsAny<SecurityToken>(), validationParameters, It.IsAny<CallContext>()))
+                    .Returns(new SignatureKeyValidationError(
+                        new MessageDetail("Signing key rejected."),
+                        SignatureKeyValidationFailure.ValidationFailed,
+                        ValidationError.GetCurrentStackFrame(),
+                        Default.AsymmetricSigningCredentials.Key));
+                validationParameters.SignatureKeyValidator = signingKeyValidator.Object;
+            }
+
+            // Act
+            var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(
+                serializedToken, validationParameters, new CallContext());
+
+            // Assert
+            Assert.False(result.Succeeded);
+            if (rejectSigningKey)
+                Assert.IsType<SignatureKeyValidationError>(result.Error);
+            else
+                Assert.IsType<SignatureValidationError>(result.Error);
+
+            replayValidator.Verify(validator => validator.ValidateTokenReplay(
+                It.IsAny<DateTime?>(), It.IsAny<string>(), validationParameters, It.IsAny<CallContext>()), Times.Never);
+            replayCache.Verify(cache => cache.TryFind(It.IsAny<string>()), Times.Never);
+            replayCache.Verify(cache => cache.TryAdd(It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task ValidTokenIsCachedAndReplayIsRejected()
+        {
+            // Arrange
+            var handler = new SamlSecurityTokenHandler();
+            string serializedToken = handler.WriteToken(handler.CreateToken(new SecurityTokenDescriptor
+            {
+                Audience = Default.Audience,
+                Issuer = Default.Issuer,
+                SigningCredentials = Default.AsymmetricSigningCredentials,
+                Subject = Default.ClaimsIdentityLongNames
+            }));
+            var parsedToken = handler.ReadSamlToken(serializedToken);
+            var validationParameters = ValidationUtils.CreateValidationParameters();
+            Dictionary<string, DateTime> cachedTokens = [];
+            var replayCache = new Mock<ITokenReplayCache>();
+            replayCache.Setup(cache => cache.TryFind(It.IsAny<string>()))
+                .Returns((string token) => cachedTokens.ContainsKey(token));
+            replayCache.Setup(cache => cache.TryAdd(It.IsAny<string>(), It.IsAny<DateTime>()))
+                .Returns((string token, DateTime expires) =>
+                {
+                    cachedTokens.Add(token, expires);
+                    return true;
+                });
+            validationParameters.TokenReplayCache = replayCache.Object;
+
+            // Act
+            var result = await ((IResultBasedValidation)handler).ValidateTokenAsync(
+                serializedToken, validationParameters, new CallContext());
+            var replayResult = await ((IResultBasedValidation)handler).ValidateTokenAsync(
+                serializedToken, validationParameters, new CallContext());
+
+            // Assert
+            Assert.True(result.Succeeded);
+            Assert.Single(cachedTokens);
+            Assert.Equal(parsedToken.Assertion.Conditions.NotOnOrAfter, cachedTokens[parsedToken.Assertion.CanonicalString]);
+            Assert.False(replayResult.Succeeded);
+            Assert.Equal(TokenReplayValidationFailure.TokenFoundInCache,
+                Assert.IsType<TokenReplayValidationError>(replayResult.Error).FailureType);
+            replayCache.Verify(cache => cache.TryAdd(parsedToken.Assertion.CanonicalString, It.IsAny<DateTime>()), Times.Once);
+        }
+
         [Theory, MemberData(nameof(InvalidTokenReplayTestCases), DisableDiscoveryEnumeration = true)]
         public async Task InvalidTokenReplay(ValidateTokenTheoryData theoryData)
         {

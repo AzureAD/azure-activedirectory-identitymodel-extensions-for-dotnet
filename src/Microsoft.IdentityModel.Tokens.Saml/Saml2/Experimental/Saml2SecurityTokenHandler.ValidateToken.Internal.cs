@@ -128,22 +128,6 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             if (!issuerResult.Succeeded)
                 return issuerResult.Error!.AddCurrentStackFrame();
 
-            if (validationParameters.SecondarySignatureValidationParameters is null)
-            {
-                var canonicalStringResult = ReadCanonicalString(samlToken.Assertion!);
-                if (!canonicalStringResult.Succeeded)
-                    return canonicalStringResult.Error!.AddCurrentStackFrame();
-
-                ValidationResult<DateTime?, ValidationError> tokenReplayResult = Validators.ValidateTokenReplayInternal(
-                    samlToken.Assertion!.Conditions?.NotOnOrAfter,
-                    canonicalStringResult.Result!,
-                    validationParameters,
-                    callContext);
-
-                if (!tokenReplayResult.Succeeded)
-                    return tokenReplayResult.Error!.AddCurrentStackFrame();
-            }
-
             ValidationResult<string, ValidationError> algorithmResult =
                 Validators.ValidateAlgorithmInternal(
                     samlToken!.Assertion!.Signature?.SignedInfo?.SignatureMethod,
@@ -216,7 +200,12 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             if (!signingKeyResult.Succeeded)
                 return signingKeyResult.Error!.AddCurrentStackFrame();
 
-            if (validationParameters.SecondarySignatureValidationParameters is not null)
+            var conditionsResult = ValidateConditions(samlToken, validationParameters, callContext);
+
+            if (!conditionsResult.Succeeded)
+                return conditionsResult.Error!.AddCurrentStackFrame();
+
+            if (!conditionsResult.Result)
             {
                 var canonicalStringResult = ReadCanonicalString(samlToken.Assertion);
                 if (!canonicalStringResult.Succeeded)
@@ -224,7 +213,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
 
                 ValidationResult<DateTime?, ValidationError> tokenReplayResult = Validators.ValidateTokenReplayInternal(
                     samlToken.Assertion.Conditions?.NotOnOrAfter,
-                    canonicalStringResult.Result!,
+                    samlToken.Assertion.CanonicalString!,
                     validationParameters,
                     callContext);
 
@@ -259,18 +248,102 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
             }
         }
 
-#pragma warning disable CA1801 // Review unused parameters
-        internal virtual ValidationError? ValidateProxyRestriction(Saml2SecurityToken samlToken, ValidationParameters validationParameters, CallContext callContext)
-#pragma warning restore CA1801 // Review unused parameters
+        /// <summary>
+        /// Validates the <see cref="Saml2Conditions"/> of a <see cref="Saml2SecurityToken"/>.
+        /// </summary>
+        /// <param name="samlToken">A <see cref="Saml2SecurityToken"/> that contains the <see cref="Saml2Conditions"/>.</param>
+        /// <param name="validationParameters">The <see cref="ValidationParameters"/> to be used for validating the token.</param>
+        /// <param name="callContext">The <see cref="CallContext"/> that contains call information.</param>
+        /// <returns>
+        /// A successful result containing <see langword="true"/> if replay validation is complete, or
+        /// <see langword="false"/> if the caller must perform replay validation; otherwise, a <see cref="ValidationError"/>.
+        /// </returns>
+        protected virtual ValidationResult<bool, ValidationError> ValidateConditions(
+            Saml2SecurityToken samlToken,
+            ValidationParameters validationParameters,
+            CallContext callContext)
         {
-            return null;
+            if (samlToken is null)
+                return ValidationError.NullParameter(nameof(samlToken), ValidationError.GetCurrentStackFrame());
+
+            if (validationParameters is null)
+                return ValidationError.NullParameter(nameof(validationParameters), ValidationError.GetCurrentStackFrame());
+
+            if (samlToken.Assertion is null)
+            {
+                return new ValidationError(
+                    new MessageDetail(Saml.LogMessages.IDX11315),
+                    ValidationFailureType.SecurityTokenNotExpectedType,
+                    ValidationError.GetCurrentStackFrame());
+            }
+
+            Saml2Conditions? conditions = samlToken.Assertion.Conditions;
+            if (conditions is null)
+                return false;
+
+            bool replayValidationComplete = false;
+            if (conditions.OneTimeUse)
+            {
+                var oneTimeUseResult = ValidateOneTimeUseCondition(samlToken, validationParameters, callContext);
+                if (!oneTimeUseResult.Succeeded)
+                    return oneTimeUseResult.Error!.AddCurrentStackFrame();
+
+                replayValidationComplete = oneTimeUseResult.Result;
+            }
+
+            if (conditions.ProxyRestriction is not null)
+            {
+                ValidationError? proxyRestrictionError = ValidateProxyRestriction(samlToken, validationParameters, callContext);
+                if (proxyRestrictionError is not null)
+                    return proxyRestrictionError.AddCurrentStackFrame();
+            }
+
+            return replayValidationComplete;
         }
 
-#pragma warning disable CA1801 // Review unused parameters
-        internal virtual ValidationError? ValidateOneTimeUseCondition(Saml2SecurityToken samlToken, ValidationParameters validationParameters, CallContext callContext)
-#pragma warning restore CA1801 // Review unused parameters
+        /// <summary>
+        /// Validates the <see cref="Saml2Conditions.ProxyRestriction"/> condition of a <see cref="Saml2SecurityToken"/>.
+        /// </summary>
+        /// <param name="samlToken">The <see cref="Saml2SecurityToken"/> that is being validated.</param>
+        /// <param name="validationParameters">The <see cref="ValidationParameters"/> to be used for validating the token.</param>
+        /// <param name="callContext">The <see cref="CallContext"/> that contains call information.</param>
+        /// <returns>A <see cref="ValidationError"/> if validation fails; otherwise, <see langword="null"/>.</returns>
+        protected virtual ValidationError? ValidateProxyRestriction(
+            Saml2SecurityToken samlToken,
+            ValidationParameters validationParameters,
+            CallContext callContext)
         {
-            return null;
+            return new ValidationError(
+                new MessageDetail(LogMessages.IDX13511),
+                Saml2ValidationFailure.ProxyRestrictionConditionNotSupported,
+                ValidationError.GetCurrentStackFrame());
+        }
+
+        /// <summary>
+        /// Validates the <see cref="Saml2Conditions.OneTimeUse"/> condition of a <see cref="Saml2SecurityToken"/>.
+        /// </summary>
+        /// <param name="samlToken">The <see cref="Saml2SecurityToken"/> that is being validated.</param>
+        /// <param name="validationParameters">The <see cref="ValidationParameters"/> to be used for validating the token.</param>
+        /// <param name="callContext">The <see cref="CallContext"/> that contains call information.</param>
+        /// <returns>
+        /// A successful result containing <see langword="true"/> if replay validation is complete, or
+        /// <see langword="false"/> if the caller must perform replay validation; otherwise, a <see cref="ValidationError"/>.
+        /// </returns>
+        /// <remarks>
+        /// The default implementation rejects OneTimeUse with IDX13510, regardless of the configured
+        /// replay cache or replay validator. Override this method to supply a OneTimeUse policy.
+        /// An override returning <see langword="true"/> owns replay enforcement; returning
+        /// <see langword="false"/> leaves the normal replay validator to run after condition validation.
+        /// </remarks>
+        protected virtual ValidationResult<bool, ValidationError> ValidateOneTimeUseCondition(
+            Saml2SecurityToken samlToken,
+            ValidationParameters validationParameters,
+            CallContext callContext)
+        {
+            return new ValidationError(
+                new MessageDetail(LogMessages.IDX13510),
+                Saml2ValidationFailure.OneTimeUseConditionNotSupported,
+                ValidationError.GetCurrentStackFrame());
         }
 
         #region Explicit Interface Implementations
