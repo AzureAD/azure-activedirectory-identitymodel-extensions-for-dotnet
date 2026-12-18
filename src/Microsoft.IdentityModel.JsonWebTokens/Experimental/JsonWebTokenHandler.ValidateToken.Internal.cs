@@ -263,6 +263,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     jsonWebToken.Issuer,
                     jsonWebToken,
                     validationParameters,
+                    configuration,
                     callContext,
                     cancellationToken).ConfigureAwait(false);
 
@@ -353,15 +354,18 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
                 // TODO - what if actor token is encrypted?
                 JsonWebToken actorToken = (readResult.Result as JsonWebToken)!;
-                actorResult = await ValidateJWSAsync(
+                actorResult = await ValidateTokenAsync(
                     actorToken,
                     validationParameters.ActorValidationParameters,
-                    configuration,
                     callContext,
                     cancellationToken).ConfigureAwait(false);
 
                 if (!actorResult.Value.Succeeded)
+                {
+                    // The actor exhausted its own recovery; parent metadata cannot repair this error.
+                    actorResult.Value.Error!.IsConfigurationIndependent = true;
                     return actorResult.Value.Error!.AddCurrentStackFrame();
+                }
             }
 
             if (validationParameters.SecondarySignatureValidationParameters is not null)
