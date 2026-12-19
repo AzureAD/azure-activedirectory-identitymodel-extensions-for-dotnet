@@ -47,8 +47,19 @@ jobs:
           regedit /s .\build\strongNameBypass.reg
 
     - name: Run the tests
-      run: dotnet test Wilson.sln --settings:./build/CodeCoverage.runsettings
+      run: dotnet test Wilson.sln --settings:./build/CodeCoverage.runsettings --filter 'SymCryptNative!=true'
 
     # Run baseline package validation
     - name: Pack
-      run: dotnet pack Product.proj --no-restore --no-build
+      run: dotnet pack Product.proj --no-restore --no-build -p:SkipSymCryptPack=true
+
+  symcrypt-native:
+    runs-on: windows-latest
+    name: SymCrypt native tests
+    steps:
+    - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+    - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+      with:
+        global-json-file: ./global.json
+    - name: Run with the published native NuGet dependency
+      run: dotnet test test\Microsoft.IdentityModel.SymCrypt.Tests -f net10.0 --filter 'SymCryptNative=true'
