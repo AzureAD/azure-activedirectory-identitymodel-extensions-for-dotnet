@@ -115,7 +115,7 @@ namespace Microsoft.IdentityModel.Tokens
             }
             catch (Exception ex)
             {
-                throw LogHelper.LogExceptionMessage(new SecurityTokenKeyWrapException(LogHelper.FormatInvariant(LogMessages.IDX10659, ex)));
+                throw new SecurityTokenKeyWrapException(LogHelper.FormatInvariant(LogMessages.IDX10659, ex));
             }
         }
 

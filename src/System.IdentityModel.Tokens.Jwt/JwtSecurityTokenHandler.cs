@@ -1953,11 +1953,8 @@ namespace System.IdentityModel.Tokens.Jwt
                         unwrappedKeys.Add(new SymmetricSecurityKey(unwrappedKey));
                     }
                 }
-                catch (Exception ex)
+                catch (Exception)
                 {
-                    if (LogHelper.IsEnabled(EventLogLevel.Warning))
-                        LogHelper.LogWarning(ex.ToString());
-
                     // Use the placeholder key so the downstream code path is the
                     // same regardless of whether unwrap succeeded.
                     unwrappedKeys.Add(new SymmetricSecurityKey(fallbackCek));
