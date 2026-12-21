@@ -1,0 +1,35 @@
+#nullable enable
+Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.Audience = 3 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.Confirmation = 8 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.CwtId = 7 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.ExpirationTime = 4 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.IssuedAt = 6 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.Issuer = 1 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.NotBefore = 5 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.Reserved = 0 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.Scope = 9 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.CwtClaimKey.Subject = 2 -> Microsoft.IdentityModel.CborWebTokens.CwtClaimKey
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Algorithm.get -> string!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Audiences.get -> System.Collections.Generic.IEnumerable<string!>!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.ClaimNames.get -> System.Collections.Generic.IEnumerable<string!>!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.EncodedToken.get -> string!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Expires.get -> System.DateTime?
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.KeyId.get -> string!
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.NotBefore.get -> System.DateTime?
+Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.TryGetPayloadValue<T>(string! name, out T? value) -> bool
+Microsoft.IdentityModel.CborWebTokens.CwtTokenHandler
+Microsoft.IdentityModel.CborWebTokens.CwtTokenHandler.CwtTokenHandler() -> void
+Microsoft.IdentityModel.CborWebTokens.CwtTokenHandler.ReadCwtToken(string! token) -> Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken!
+const Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.MaximumEncodedLength = 16384 -> int
+override Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Id.get -> string!
+override Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.Issuer.get -> string!
+override Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SecurityKey.get -> Microsoft.IdentityModel.Tokens.SecurityKey!
+override Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SigningKey.get -> Microsoft.IdentityModel.Tokens.SecurityKey!
+override Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.SigningKey.set -> void
+override Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.ValidFrom.get -> System.DateTime
+override Microsoft.IdentityModel.CborWebTokens.CwtSecurityToken.ValidTo.get -> System.DateTime
+override Microsoft.IdentityModel.CborWebTokens.CwtTokenHandler.ReadToken(string! token) -> Microsoft.IdentityModel.Tokens.SecurityToken!
+override Microsoft.IdentityModel.CborWebTokens.CwtTokenHandler.ValidateTokenAsync(Microsoft.IdentityModel.Tokens.SecurityToken! token, Microsoft.IdentityModel.Tokens.TokenValidationParameters! validationParameters) -> System.Threading.Tasks.Task<Microsoft.IdentityModel.Tokens.TokenValidationResult!>!
+override Microsoft.IdentityModel.CborWebTokens.CwtTokenHandler.ValidateTokenAsync(string! token, Microsoft.IdentityModel.Tokens.TokenValidationParameters! validationParameters) -> System.Threading.Tasks.Task<Microsoft.IdentityModel.Tokens.TokenValidationResult!>!
