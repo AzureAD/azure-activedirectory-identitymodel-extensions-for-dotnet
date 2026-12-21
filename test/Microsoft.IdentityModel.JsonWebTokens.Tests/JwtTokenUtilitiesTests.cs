@@ -455,6 +455,54 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
         }
 
         [Fact]
+        public void DecryptToken_WhenRsaUnwrapFails_LogsTerminalErrorWithoutUnwrapDetails()
+        {
+            var handler = new JsonWebTokenHandler();
+            var token = new JsonWebToken(handler.CreateToken(
+                Default.PayloadString,
+                Default.SymmetricSigningCredentials,
+                new EncryptingCredentials(
+                    KeyingMaterial.RsaSecurityKey_2048,
+                    SecurityAlgorithms.RsaOAEP,
+                    SecurityAlgorithms.Aes128CbcHmacSha256)));
+
+            var validationParameters = new TokenValidationParameters
+            {
+                TokenDecryptionKey = KeyingMaterial.DefaultX509Key_2048,
+            };
+            var experimentalParameters = new ValidationParameters
+            {
+                AlgorithmValidator = SkipValidationValidators.SkipAlgorithmValidation,
+            };
+            experimentalParameters.DecryptionKeys.Add(validationParameters.TokenDecryptionKey);
+
+            using var listener = new EventCaptureListener(EventLevel.Warning);
+
+            Assert.Throws<SecurityTokenDecryptionFailedException>(() => handler.DecryptToken(token, validationParameters));
+#pragma warning disable CS0618 // Verify the legacy handler's decryption diagnostics.
+            Assert.Throws<SecurityTokenDecryptionFailedException>(() =>
+                new JwtSecurityTokenHandler().ValidateToken(token.EncodedToken, validationParameters, out _));
+#pragma warning restore CS0618
+            var result = handler.DecryptToken(token, experimentalParameters, null, new CallContext());
+            Assert.False(result.Succeeded);
+            Assert.IsType<SecurityTokenDecryptionFailedException>(result.Error.GetException());
+
+            Assert.Equal(3, listener.Events.Count(message => message.Contains("IDX10603:")));
+            Assert.DoesNotContain(listener.Events, message => message.Contains("IDX10659:"));
+        }
+
+        [Fact]
+        public void UnwrapKey_WhenRsaUnwrapFails_ThrowsWithoutLogging()
+        {
+            using var provider = new RsaKeyWrapProvider(KeyingMaterial.RsaSecurityKey_2048, SecurityAlgorithms.RsaOAEP, willUnwrap: true);
+            using var listener = new EventCaptureListener(EventLevel.Warning);
+
+            var exception = Assert.Throws<SecurityTokenKeyWrapException>(() => provider.UnwrapKey(new byte[1]));
+            Assert.Contains("IDX10659:", exception.Message);
+            Assert.Empty(listener.Events);
+        }
+
+        [Fact]
         public void DecryptJwtTokenResult_WhenDecryptionFails_LogsAggregateError()
         {
             var securityKey = NotDefault.SymmetricSigningKey256;
@@ -668,7 +716,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
 
             protected override void OnEventWritten(EventWrittenEventArgs eventData)
             {
-                if (eventData?.Level == EventLevel.Error && eventData.Payload?.Count > 0)
+                if (eventData?.Level is EventLevel.Error or EventLevel.Warning && eventData.Payload?.Count > 0)
                     Events.Add(eventData.Payload[0]?.ToString() ?? string.Empty);
             }
         }
