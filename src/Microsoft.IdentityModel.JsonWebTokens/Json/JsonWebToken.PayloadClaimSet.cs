@@ -57,7 +57,9 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     break;
             }
 
-            // Each property writes one entry. Repeated names overwrite an entry instead of adding one.
+            // Each top-level property must produce exactly one dictionary assignment.
+            // Duplicate names overwrite existing entries without increasing the count.
+            // Revisit this check if parsing ever skips, removes, or synthesizes claims.
             HasDuplicateClaimNames = propertyCount != claims.Count;
             return new JsonClaimSet(claims);
         }
