@@ -9,6 +9,7 @@ using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Protocols.WsFederation;
 using Microsoft.IdentityModel.TestUtils;
+using Microsoft.IdentityModel.Tokens.Experimental;
 using Xunit;
 
 namespace Microsoft.IdentityModel.Tokens.Tests
@@ -19,8 +20,7 @@ namespace Microsoft.IdentityModel.Tokens.Tests
 
         // GetSets() compares the total property count which includes internal properties, against a list of public properties, minus delegates.
         // This allows us to keep track of any properties we are including in the total that are not public nor delegates.
-        // Remove if/once we make TimeProvider public. As the GetSets() test will fail.
-        List<string> internalNonDelegateProperties = new() { "TimeProvider" };
+        List<string> internalNonDelegateProperties = new() { "TimeProvider", "SecondarySignatureValidationParameters" };
 
         [Theory]
         [InlineData(-1L, "-00:00:00.0000001")]                   // smallest negative value: the boundary
@@ -237,7 +237,6 @@ namespace Microsoft.IdentityModel.Tokens.Tests
                     new KeyValuePair<string, List<object>>("RequireSignedTokens", new List<object>{true, false, true}),
                     new KeyValuePair<string, List<object>>("RoleClaimType", new List<object>{ClaimsIdentity.DefaultRoleClaimType, Guid.NewGuid().ToString(), Guid.NewGuid().ToString()}),
                     new KeyValuePair<string, List<object>>("SaveSigninToken", new List<object>{false, true, false}),
-                    new KeyValuePair<string, List<object>>(nameof(TokenValidationParameters.SecondarySignatureValidationParameters), new List<object>{null, new SecondarySignatureValidationParameters(), new SecondarySignatureValidationParameters()}),
                     new KeyValuePair<string, List<object>>("TokenDecryptionKey", new List<object>{(SecurityKey)null, KeyingMaterial.DefaultX509Key_2048, KeyingMaterial.RsaSecurityKey_2048}),
                     new KeyValuePair<string, List<object>>("TokenDecryptionKeys", new List<object>{(IEnumerable<SecurityKey>)null, new List<SecurityKey>{KeyingMaterial.DefaultX509Key_2048, KeyingMaterial.RsaSecurityKey_1024}, new List<SecurityKey>()}),
                     new KeyValuePair<string, List<object>>("TokenReplayCache", new List<object>{(ITokenReplayCache)null, new TokenReplayCache(), new TokenReplayCache()}),

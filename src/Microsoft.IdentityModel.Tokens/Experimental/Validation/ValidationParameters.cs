@@ -129,7 +129,7 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
         /// Defaults to null, which ignores secondary signature metadata.
         /// When set, present secondary metadata is rejected if trusted keys and algorithms are not configured.
         /// </summary>
-        public SecondarySignatureValidationParameters? SecondarySignatureValidationParameters { get; set; }
+        internal SecondarySignatureValidationParameters? SecondarySignatureValidationParameters { get; set; }
 
         /// <summary>
         /// Gets or sets a delegate that, when set, fully owns construction of the actor

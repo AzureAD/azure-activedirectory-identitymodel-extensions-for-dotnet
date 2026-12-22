@@ -1,12 +1,12 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
-namespace Microsoft.IdentityModel.JsonWebTokens
+namespace Microsoft.IdentityModel.JsonWebTokens.Experimental
 {
     /// <summary>
     /// Claim names for the secondary JWT signature.
     /// </summary>
-    public static class SecondarySignatureClaimNames
+    internal static class SecondarySignatureClaimNames
     {
         /// <summary>
         /// The secondary signing algorithm.
