@@ -233,6 +233,17 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             CancellationToken cancellationToken)
         {
             jsonWebToken.SecondarySigningKey = null;
+            if (validationParameters.RejectDuplicateClaimNames && jsonWebToken.HasDuplicateClaimNames)
+            {
+                return new ValidationError(
+                    new MessageDetail(LogMessages.IDX14123),
+                    ValidationFailureType.TokenReadingFailed,
+                    ValidationError.GetCurrentStackFrame())
+                {
+                    IsConfigurationIndependent = true
+                };
+            }
+
             DateTime? expires = jsonWebToken.HasPayloadClaim(JwtRegisteredClaimNames.Exp) ? jsonWebToken.ValidTo : null;
             DateTime? notBefore = jsonWebToken.HasPayloadClaim(JwtRegisteredClaimNames.Nbf) ? jsonWebToken.ValidFrom : null;
 

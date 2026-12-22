@@ -154,6 +154,8 @@ Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.NameClaimTypeRe
 Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.PropertyBag.get -> System.Collections.Generic.IDictionary<string!, object!>!
 Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.RefreshBeforeValidation.get -> bool
 Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.RefreshBeforeValidation.set -> void
+Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.RejectDuplicateClaimNames.get -> bool
+Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.RejectDuplicateClaimNames.set -> void
 Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.RoleClaimType.get -> string!
 Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.RoleClaimType.set -> void
 Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.RoleClaimTypeRetriever.get -> System.Func<Microsoft.IdentityModel.Tokens.SecurityToken!, string!, string!>?
@@ -369,4 +371,6 @@ Microsoft.IdentityModel.Tokens.TokenValidationParameters.IgnoreCaseWhenValidatin
 Microsoft.IdentityModel.Tokens.IssuerValidatorAsync
 Microsoft.IdentityModel.Tokens.TokenValidationParameters.IssuerValidatorAsync.get -> Microsoft.IdentityModel.Tokens.IssuerValidatorAsync
 Microsoft.IdentityModel.Tokens.TokenValidationParameters.IssuerValidatorAsync.set -> void
+Microsoft.IdentityModel.Tokens.TokenValidationParameters.RejectDuplicateClaimNames.get -> bool
+Microsoft.IdentityModel.Tokens.TokenValidationParameters.RejectDuplicateClaimNames.set -> void
 virtual Microsoft.IdentityModel.Tokens.IssuerValidatorAsync.Invoke(string issuer, Microsoft.IdentityModel.Tokens.SecurityToken securityToken, Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters) -> System.Threading.Tasks.ValueTask<string>
