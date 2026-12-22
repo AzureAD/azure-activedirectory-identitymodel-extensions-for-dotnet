@@ -290,6 +290,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
             Header = CreateClaimSet(encodedToken.AsSpan(), 0, Dot1, createHeaderClaimSet: true);
             Payload = jsonWebToken.Payload;
+            HasDuplicateClaimNames = jsonWebToken.HasDuplicateClaimNames;
 
             _encodedToken = encodedToken;
         }
@@ -549,6 +550,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         /// Returns <see langword="true"/> if this JsonWebToken was signed a JWS.
         /// </summary>
         public bool IsSigned { get; internal set; }
+
+        internal bool HasDuplicateClaimNames { get; private set; }
 
         internal JsonClaimSet Payload { get; set; }
 

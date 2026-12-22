@@ -90,6 +90,7 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
                 PropertyBag[keyValue.Key] = keyValue.Value;
 
             RefreshBeforeValidation = other.RefreshBeforeValidation;
+            RejectDuplicateClaimNames = other.RejectDuplicateClaimNames;
             RoleClaimType = other.RoleClaimType;
             RoleClaimTypeRetriever = other.RoleClaimTypeRetriever;
             SaveSigninToken = other.SaveSigninToken;
@@ -429,6 +430,14 @@ namespace Microsoft.IdentityModel.Tokens.Experimental
         /// </remarks>
         [DefaultValue(false)]
         public bool RefreshBeforeValidation { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether JsonWebTokenHandler rejects repeated top-level claim names
+        /// in a JWT payload. Names are compared using ordinal, case-sensitive comparison.
+        /// The default is <c>false</c>. A single array-valued claim is not a duplicate.
+        /// </summary>
+        [DefaultValue(false)]
+        public bool RejectDuplicateClaimNames { get; set; }
 
         /// <summary>
         /// Gets or sets the <see cref="string"/> that defines the <see cref="ClaimsIdentity.RoleClaimType"/>.

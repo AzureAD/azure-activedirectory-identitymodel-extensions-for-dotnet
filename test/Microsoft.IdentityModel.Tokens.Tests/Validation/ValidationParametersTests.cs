@@ -40,6 +40,7 @@ namespace Microsoft.IdentityModel.Tokens.Validation.Tests
                 NameClaimType = "name-claim-type",
                 NameClaimTypeRetriever = (token, issuer) => "retrieved-name-claim-type",
                 RefreshBeforeValidation = true,
+                RejectDuplicateClaimNames = true,
                 RoleClaimType = "role-claim-type",
                 RoleClaimTypeRetriever = (token, issuer) => "retrieved-role-claim-type",
                 SaveSigninToken = true,

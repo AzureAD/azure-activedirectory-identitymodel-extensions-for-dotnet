@@ -82,6 +82,7 @@ namespace Microsoft.IdentityModel.Tokens
             };
             TryReadJwtClaim = other.TryReadJwtClaim;
             RefreshBeforeValidation = other.RefreshBeforeValidation;
+            RejectDuplicateClaimNames = other.RejectDuplicateClaimNames;
             RequireAudience = other.RequireAudience;
             // CodeQL [SM03926] intentional: Value is copied regardless of whether it is true or false.
             RequireExpirationTime = other.RequireExpirationTime;
@@ -496,6 +497,14 @@ namespace Microsoft.IdentityModel.Tokens
         /// </remarks>
         [DefaultValue(false)]
         public bool RefreshBeforeValidation { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether JsonWebTokenHandler rejects repeated top-level claim names
+        /// in a JWT payload. Names are compared using ordinal, case-sensitive comparison.
+        /// The default is <c>false</c>. A single array-valued claim is not a duplicate.
+        /// </summary>
+        [DefaultValue(false)]
+        public bool RejectDuplicateClaimNames { get; set; }
 
         /// <summary>
         /// Gets or sets a value indicating whether SAML or JWT tokens must have at least one AudienceRestriction.
