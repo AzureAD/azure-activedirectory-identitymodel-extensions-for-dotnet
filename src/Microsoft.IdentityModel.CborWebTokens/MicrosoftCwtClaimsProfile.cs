@@ -3,6 +3,7 @@
 
 using System;
 using System.Buffers;
+using System.Buffers.Text;
 using System.Collections.Generic;
 using System.Formats.Cbor;
 using System.Net;
@@ -25,67 +26,9 @@ internal static class MicrosoftCwtClaimsProfile
     {
         try
         {
-            var reader = new CborReader(payload, CborConformanceMode.Strict);
-            var count = reader.ReadStartMap()!.Value;
-            var headerLength = payload.Length - reader.BytesRemaining;
-            string? algorithm = null;
-            string? keyId = null;
-            byte[]? signature = null;
-            var present = false;
-            var signatureStart = -1;
-            for (var i = 0; i < count; i++)
-            {
-                var entryStart = payload.Length - reader.BytesRemaining;
-                string? name = null;
-                if (reader.PeekState() == CborReaderState.TextString)
-                    name = reader.ReadTextString();
-                else
-                    reader.SkipValue();
-
-                if (signatureStart >= 0)
-                    return CwtSecurityToken.SecondarySignatureProof.Invalid("The secondary signature must be the final payload claim.");
-
-                switch (name)
-                {
-                    case SecondaryAlgorithmName:
-                        present = true;
-                        algorithm = ReadSecondaryText(reader);
-                        break;
-                    case SecondaryKeyIdName:
-                        present = true;
-                        keyId = ReadSecondaryText(reader);
-                        break;
-                    case SecondarySignatureName:
-                        present = true;
-                        signatureStart = entryStart;
-                        if (reader.PeekState() == CborReaderState.ByteString)
-                            signature = reader.ReadByteString();
-                        else
-                            reader.SkipValue();
-                        break;
-                    default:
-                        reader.SkipValue();
-                        break;
-                }
-            }
-
-            if (!present)
-                return CwtSecurityToken.SecondarySignatureProof.Absent;
-            if (algorithm is null || keyId is null || signature is not { Length: > 0 })
-                return CwtSecurityToken.SecondarySignatureProof.Invalid(
-                    "Secondary claims must be non-empty xms_alg2 and xms_kid2 text and a non-empty xms_sig2 byte string.");
-
-            var header = EncodeMapHeader(count);
-            if (!payload.Span[..headerLength].SequenceEqual(header))
-                return CwtSecurityToken.SecondarySignatureProof.Invalid("The payload map header must use the shortest encoding.");
-
-            var unsignedHeader = EncodeMapHeader(count - 1);
-            var entries = payload.Span[headerLength..signatureStart];
-            var unsignedPayload = new byte[unsignedHeader.Length + entries.Length];
-            unsignedHeader.CopyTo(unsignedPayload, 0);
-            entries.CopyTo(unsignedPayload.AsSpan(unsignedHeader.Length));
-            return new CwtSecurityToken.SecondarySignatureProof(algorithm, keyId, signature,
-                CoseSign1Reader.CreateSignatureInput(protectedHeaders.Span, unsignedPayload));
+            CoseSign1Reader.RequireBoundedStructure(payload, CwtSecurityToken.DefaultMaximumDepth);
+            var claims = ReadClaims(payload, out var signatureStart);
+            return CreateSecondaryProof(protectedHeaders, payload, claims, signatureStart);
         }
         catch (Exception ex) when (ex is CborContentException or InvalidOperationException or FormatException)
         {
@@ -93,16 +36,33 @@ internal static class MicrosoftCwtClaimsProfile
         }
     }
 
-    private static string? ReadSecondaryText(CborReader reader)
+    internal static CwtSecurityToken.SecondarySignatureProof CreateSecondaryProof(
+        ReadOnlyMemory<byte> protectedHeaders, ReadOnlyMemory<byte> payload, Dictionary<string, object> claims, int signatureStart)
     {
-        if (reader.PeekState() != CborReaderState.TextString)
-        {
-            reader.SkipValue();
-            return null;
-        }
+        if (signatureStart < 0)
+            return CwtSecurityToken.SecondarySignatureProof.Invalid("The secondary signature must be the final payload claim.");
+        if (signatureStart == 0 && !claims.ContainsKey(SecondaryAlgorithmName)
+            && !claims.ContainsKey(SecondaryKeyIdName) && !claims.ContainsKey(SecondarySignatureName))
+            return CwtSecurityToken.SecondarySignatureProof.Absent;
+        if (signatureStart == 0 || claims.GetValueOrDefault(SecondaryAlgorithmName) is not string { Length: > 0 } algorithm
+            || claims.GetValueOrDefault(SecondaryKeyIdName) is not string { Length: > 0 } keyId)
+            return CwtSecurityToken.SecondarySignatureProof.Invalid(
+                "Secondary claims must be non-empty xms_alg2 and xms_kid2 text and a non-empty xms_sig2 byte string.");
 
-        var value = reader.ReadTextString();
-        return value.Length == 0 ? null : value;
+        var reader = new CborReader(payload, CborConformanceMode.Strict);
+        var count = reader.ReadStartMap()!.Value;
+        var headerLength = payload.Length - reader.BytesRemaining;
+        if (!payload.Span[..headerLength].SequenceEqual(EncodeMapHeader(count)))
+            return CwtSecurityToken.SecondarySignatureProof.Invalid("The payload map header must use the shortest encoding.");
+
+        var signatureReader = new CborReader(payload[signatureStart..], CborConformanceMode.Strict, allowMultipleRootLevelValues: true);
+        signatureReader.SkipValue();
+        var signature = signatureReader.ReadByteString();
+        if (signature.Length == 0)
+            return CwtSecurityToken.SecondarySignatureProof.Invalid("The secondary signature must not be empty.");
+        var entries = payload.Span[headerLength..signatureStart];
+        return new CwtSecurityToken.SecondarySignatureProof(algorithm, keyId, signature,
+            CoseSign1Reader.CreateSignatureInput(protectedHeaders.Span, EncodeMapHeader(count - 1), entries));
     }
 
     // The shortest-form CBOR header of a definite-length map (RFC 8949 §4.2.1).
@@ -116,15 +76,20 @@ internal static class MicrosoftCwtClaimsProfile
 
     // CoseSign1Reader.RequireBoundedStructure has already limited the depth and the declared lengths of the payload.
     internal static Dictionary<string, object> ReadClaims(ReadOnlyMemory<byte> payload)
+        => ReadClaims(payload, out _);
+
+    internal static Dictionary<string, object> ReadClaims(ReadOnlyMemory<byte> payload, out int signatureStart)
     {
         var reader = new CborReader(payload, CborConformanceMode.Strict);
         var count = reader.ReadStartMap()
             ?? throw new FormatException("Expected a definite claims map.");
 
-        var claims = new Dictionary<string, object>(StringComparer.Ordinal);
+        var claims = new Dictionary<string, object>(count, StringComparer.Ordinal);
+        signatureStart = 0;
         var hasExtensionMap = false;
         for (var i = 0; i < count; i++)
         {
+            var entryStart = payload.Length - reader.BytesRemaining;
             var name = ReadClaimName(reader, out var isUnknownLabel);
             // cti projects as uti, the name that Entra uses for the token identifier in JWT.
             var normalizedName = name switch { "cti" => "uti", "scope" => "scp", _ => name };
@@ -140,9 +105,12 @@ internal static class MicrosoftCwtClaimsProfile
 
             if (name.Length == 0)
                 throw new FormatException("Claim names must not be empty.");
-            if (claims.ContainsKey(normalizedName))
+            if (name == SecondarySignatureName)
             {
-                throw new FormatException("Duplicate normalized claim name.");
+                if (i != count - 1)
+                    signatureStart = -1;
+                else if (reader.PeekState() == CborReaderState.ByteString)
+                    signatureStart = entryStart;
             }
 
             object value = isUnknownLabel ? ReadUnknownLabelClaim(reader) : name switch
@@ -152,7 +120,7 @@ internal static class MicrosoftCwtClaimsProfile
                 "tid" or "oid" or "azp" => ReadUuidOrText(reader),
                 "aud" when reader.PeekState() == CborReaderState.StartArray => ReadStrings(reader, allowUuid: true),
                 "aud" => ReadUuidOrText(reader),
-                "groups" or "wids" => ReadStrings(reader, allowUuid: true),
+                "groups" or "wids" => ReadStrings(reader, allowUuid: true, retainUuids: true),
                 "roles" or "amr" or "acrs" or "xms_cc" or "signin_state" => ReadStrings(reader),
                 "exp" or "nbf" or "iat" => ReadDate(reader),
                 "cti" => reader.PeekState() == CborReaderState.TextString
@@ -167,7 +135,8 @@ internal static class MicrosoftCwtClaimsProfile
                     => Base64UrlEncoder.Encode(reader.ReadByteString()),
                 _ => ReadExtensionClaim(reader),
             };
-            claims.Add(normalizedName, value);
+            if (!claims.TryAdd(normalizedName, value))
+                throw new FormatException("Duplicate normalized claim name.");
         }
 
         reader.ReadEndMap();
@@ -207,20 +176,11 @@ internal static class MicrosoftCwtClaimsProfile
                 return Base64UrlEncoder.Encode(reader.ReadByteString());
         }
 
-        var encoded = reader.ReadEncodedValue().ToArray();
-        var arrayReader = new CborReader(encoded, CborConformanceMode.Strict);
-        if (arrayReader.PeekState() == CborReaderState.StartArray
-            && arrayReader.ReadStartArray() is int count)
-        {
-            var values = new string[count];
-            var i = 0;
-            for (; i < count && arrayReader.PeekState() == CborReaderState.TextString; i++)
-                values[i] = arrayReader.ReadTextString();
-            if (i == count)
-                return values;
-        }
-
-        return Base64UrlEncoder.Encode(encoded);
+        var isArray = reader.PeekState() == CborReaderState.StartArray;
+        var encoded = reader.ReadEncodedValue();
+        if (isArray && TryReadTextArray(encoded) is { } values)
+            return values;
+        return Base64Url.EncodeToString(encoded.Span);
     }
 
     private static void ReadExtensionMap(CborReader reader, Dictionary<string, object> claims)
@@ -243,10 +203,15 @@ internal static class MicrosoftCwtClaimsProfile
     {
         if (reader.PeekState() == CborReaderState.TextString)
             return reader.ReadTextString();
+        return ReadUuid(reader).ToString("D");
+    }
+
+    private static Guid ReadUuid(CborReader reader)
+    {
         Span<byte> bytes = stackalloc byte[16];
         if (reader.PeekState() != CborReaderState.ByteString || !reader.TryReadByteString(bytes, out var written) || written != 16)
             throw new FormatException("Binary UUID claims must contain exactly 16 network-order bytes.");
-        return new Guid(bytes, bigEndian: true).ToString("D");
+        return new Guid(bytes, bigEndian: true);
     }
 
     private static string ReadIpAddress(CborReader reader)
@@ -492,13 +457,31 @@ internal static class MicrosoftCwtClaimsProfile
         return values;
     }
 
-    private static string[] ReadStrings(CborReader reader, bool allowUuid = false)
+    private static object ReadStrings(CborReader reader, bool allowUuid = false, bool retainUuids = false)
     {
         var count = reader.ReadStartArray()
             ?? throw new FormatException("Expected a definite string array.");
 
+        // Keep all-binary group lists compact until a caller actually needs the strings.
+        Guid[]? ids = null;
+        var i = 0;
+        if (retainUuids && count > 0 && count <= reader.BytesRemaining / 17 && reader.PeekState() == CborReaderState.ByteString)
+        {
+            ids = new Guid[count];
+            while (i < count && reader.PeekState() == CborReaderState.ByteString)
+                ids[i++] = ReadUuid(reader);
+            if (i == count)
+            {
+                reader.ReadEndArray();
+                return ids;
+            }
+        }
+
         var values = new string[count];
-        for (var i = 0; i < values.Length; i++)
+        if (ids is not null)
+            for (var j = 0; j < i; j++)
+                values[j] = ids[j].ToString("D");
+        for (; i < values.Length; i++)
         {
             values[i] = allowUuid ? ReadUuidOrText(reader) : reader.ReadTextString();
         }

@@ -377,6 +377,10 @@ public class CwtTokenHandlerTests
             Assert.IsType<SecurityTokenMalformedException>(result.Exception);
         var shallow = new CwtTokenHandler { MaximumDepth = 2 };
         Assert.Throws<SecurityTokenMalformedException>(() => shallow.ReadCwtToken(encoded));
+        var parsed = new CwtTokenHandler { MaximumDepth = depth }.ReadCwtToken(encoded);
+        var parsedResult = await shallow.ValidateTokenAsync(parsed, issuer.Parameters);
+        Assert.False(parsedResult.IsValid);
+        Assert.IsType<SecurityTokenMalformedException>(parsedResult.Exception);
         Assert.Throws<ArgumentOutOfRangeException>(() => new CwtTokenHandler { MaximumDepth = 0 });
     }
 
@@ -1013,7 +1017,6 @@ public class CwtTokenHandlerTests
     [InlineData("transform-hook", typeof(SecurityTokenValidationException))]
     [InlineData("audience-trailing-slash", typeof(SecurityTokenInvalidAudienceException))]
     [InlineData("audience-case", typeof(SecurityTokenInvalidAudienceException))]
-    [InlineData("audience-ignore-case", typeof(SecurityTokenValidationException))]
     [InlineData("replay-cache-with-skew", typeof(SecurityTokenValidationException))]
     public async Task InvalidTrustOrPolicy_ReturnsFailureWithoutIdentity(string mutation, Type exceptionType)
     {
@@ -1033,9 +1036,11 @@ public class CwtTokenHandlerTests
             case "algorithm": issuer.Parameters.ValidAlgorithms = new[] { SecurityAlgorithms.RsaSha256 }; break;
             case "disabled-lifetime": issuer.Parameters.ValidateLifetime = false; break;
             case "transform-hook": issuer.Parameters.TransformBeforeSignatureValidation = (token, _) => token; break;
-            case "audience-trailing-slash": issuer.Parameters.ValidAudience = "api://resource/"; break;
+            case "audience-trailing-slash":
+                issuer.Parameters.ValidAudience = "api://resource/";
+                issuer.Parameters.IgnoreTrailingSlashWhenValidatingAudience = false;
+                break;
             case "audience-case": issuer.Parameters.ValidAudience = "API://resource"; break;
-            case "audience-ignore-case": issuer.Parameters.IgnoreCaseWhenValidatingAudience = true; break;
             case "replay-cache-with-skew":
                 issuer.Parameters.ValidateTokenReplay = true;
                 issuer.Parameters.TokenReplayCache = new RecordingReplayCache();

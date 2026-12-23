@@ -32,6 +32,7 @@ namespace Microsoft.IdentityModel.Benchmarks
         private static readonly Dictionary<string, int> s_coseAlgorithms = new()
         {
             [SecurityAlgorithms.EcdsaSha256] = -7,
+            [SecurityAlgorithms.EcdsaSha384] = -51,
             [SecurityAlgorithms.RsaSsaPssSha256] = -37,
             [SecurityAlgorithms.RsaSha256] = -257,
             [SecurityAlgorithms.MlDsa44] = -48,
@@ -50,7 +51,7 @@ namespace Microsoft.IdentityModel.Benchmarks
         private CwtValidationPolicy _policy;
 
         // Algorithm, with the RSA modulus size where it applies. ML-DSA needs platform support (MLDsa.IsSupported).
-        [Params("ES256", "RS256-2048", "RS256-4096", "PS256-2048", "PS256-4096", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87")]
+        [Params("ES256", "ES384", "RS256-2048", "RS256-4096", "PS256-2048", "PS256-4096", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87")]
         public string Key { get; set; }
 
         private string Algorithm => Key.StartsWith("ML-DSA", StringComparison.Ordinal) ? Key : Key.Split('-')[0];
@@ -66,9 +67,10 @@ namespace Microsoft.IdentityModel.Benchmarks
         {
             SecurityKey signingKey;
             SecurityKey verificationKey;
-            if (Algorithm == SecurityAlgorithms.EcdsaSha256)
+            if (Algorithm is SecurityAlgorithms.EcdsaSha256 or SecurityAlgorithms.EcdsaSha384)
             {
-                var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                var ecdsa = ECDsa.Create(Algorithm == SecurityAlgorithms.EcdsaSha256
+                    ? ECCurve.NamedCurves.nistP256 : ECCurve.NamedCurves.nistP384);
                 _privateKey = ecdsa;
                 signingKey = new ECDsaSecurityKey(ecdsa) { KeyId = KeyId };
                 verificationKey = new ECDsaSecurityKey(ECDsa.Create(ecdsa.ExportParameters(false))) { KeyId = KeyId };
@@ -132,6 +134,12 @@ namespace Microsoft.IdentityModel.Benchmarks
 
         [GlobalCleanup]
         public void Cleanup() => _privateKey.Dispose();
+
+        [BenchmarkCategory("ValidationOnly"), Benchmark]
+        public async Task<bool> Jwt_ValidationOnly() => (await _jwtHandler.ValidateTokenAsync(_jwt, _steadyState).ConfigureAwait(false)).IsValid;
+
+        [BenchmarkCategory("ValidationOnly"), Benchmark]
+        public async Task<bool> Cwt_ValidationOnly() => (await _cwtHandler.ValidateTokenAsync(_cwt, _steadyState).ConfigureAwait(false)).IsValid;
 
         [BenchmarkCategory("SteadyState"), Benchmark(Baseline = true)]
         public async Task<bool> Jwt_SteadyState() => Check(await _jwtHandler.ValidateTokenAsync(_jwt, _steadyState).ConfigureAwait(false));

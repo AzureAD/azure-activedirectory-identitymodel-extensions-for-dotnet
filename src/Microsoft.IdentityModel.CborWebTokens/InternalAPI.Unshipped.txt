@@ -1,4 +1,12 @@
 #nullable enable
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.GetClaims(string! issuer, System.Security.Claims.ClaimsIdentity? subject) -> System.Collections.Generic.IEnumerable<System.Security.Claims.Claim!>!
+static Microsoft.IdentityModel.CborWebTokens.Experimental.MicrosoftCwtClaimsProfile.CreateSecondaryProof(System.ReadOnlyMemory<byte> protectedHeaders, System.ReadOnlyMemory<byte> payload, System.Collections.Generic.Dictionary<string!, object!>! claims, int signatureStart) -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof!
+static Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.CreateSignatureInput(System.ReadOnlySpan<byte> protectedHeaders, System.ReadOnlySpan<byte> prefix, System.ReadOnlySpan<byte> payload) -> byte[]!
+static Microsoft.IdentityModel.CborWebTokens.Experimental.MicrosoftCwtClaimsProfile.ReadClaims(System.ReadOnlyMemory<byte> payload, out int signatureStart) -> System.Collections.Generic.Dictionary<string!, object!>!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.ValidateWithOwnedParametersAsync(Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken! token, Microsoft.IdentityModel.Tokens.TokenValidationParameters! parameters) -> System.Threading.Tasks.Task<Microsoft.IdentityModel.Tokens.TokenValidationResult!>!
+override Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.CreateClaimsIdentityInternal(Microsoft.IdentityModel.Tokens.SecurityToken! securityToken, Microsoft.IdentityModel.Tokens.TokenValidationParameters! tokenValidationParameters, string! issuer) -> System.Security.Claims.ClaimsIdentity!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.PayloadDepth.get -> int
+static Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.MeasureDepth(System.ReadOnlyMemory<byte> data, int maximumDepth) -> int
 Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimTypeMapping
 const Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimTypeMapping.UnknownClaimPrefix = "cwt_claim_" -> string!
 Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.GetClaims(string! issuer) -> System.Collections.Generic.IEnumerable<System.Security.Claims.Claim!>!

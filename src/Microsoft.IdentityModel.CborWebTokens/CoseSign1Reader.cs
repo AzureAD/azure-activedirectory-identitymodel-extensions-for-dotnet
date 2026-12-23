@@ -122,15 +122,18 @@ internal static class CoseSign1Reader
         return encoded[headerLength..];
     }
     internal static byte[] CreateSignatureInput(ReadOnlySpan<byte> protectedHeaders, ReadOnlySpan<byte> payload)
+        => CreateSignatureInput(protectedHeaders, default, payload);
+
+    internal static byte[] CreateSignatureInput(ReadOnlySpan<byte> protectedHeaders, ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> payload)
     {
         // Sig_structure = ["Signature1", body_protected, external_aad = h'', payload] (RFC 9052, section 4.4), in one buffer.
-        var input = new byte[1 + s_signature1Context.Length + ByteStringLength(protectedHeaders.Length) + 1 + ByteStringLength(payload.Length)];
+        var input = new byte[1 + s_signature1Context.Length + ByteStringLength(protectedHeaders.Length) + 1 + ByteStringLength(prefix.Length + payload.Length)];
         input[0] = 0x84;
         s_signature1Context.CopyTo(input.AsSpan(1));
         var offset = 1 + s_signature1Context.Length;
         offset += WriteByteString(input.AsSpan(offset), protectedHeaders);
         input[offset++] = 0x40;
-        WriteByteString(input.AsSpan(offset), payload);
+        WriteByteString(input.AsSpan(offset), payload, prefix);
         return input;
     }
 
@@ -147,30 +150,32 @@ internal static class CoseSign1Reader
 
     private static int ByteStringLength(int length) => ByteStringHeaderLength(length) + length;
 
-    private static int WriteByteString(Span<byte> destination, ReadOnlySpan<byte> value)
+    private static int WriteByteString(Span<byte> destination, ReadOnlySpan<byte> value, ReadOnlySpan<byte> prefix = default)
     {
-        var headerLength = ByteStringHeaderLength(value.Length);
+        var length = prefix.Length + value.Length;
+        var headerLength = ByteStringHeaderLength(length);
         switch (headerLength)
         {
             case 1:
-                destination[0] = (byte)(0x40 | value.Length);
+                destination[0] = (byte)(0x40 | length);
                 break;
             case 2:
                 destination[0] = 0x58;
-                destination[1] = (byte)value.Length;
+                destination[1] = (byte)length;
                 break;
             case 3:
                 destination[0] = 0x59;
-                BinaryPrimitives.WriteUInt16BigEndian(destination[1..], (ushort)value.Length);
+                BinaryPrimitives.WriteUInt16BigEndian(destination[1..], (ushort)length);
                 break;
             default:
                 destination[0] = 0x5A;
-                BinaryPrimitives.WriteUInt32BigEndian(destination[1..], (uint)value.Length);
+                BinaryPrimitives.WriteUInt32BigEndian(destination[1..], (uint)length);
                 break;
         }
 
-        value.CopyTo(destination[headerLength..]);
-        return headerLength + value.Length;
+        prefix.CopyTo(destination[headerLength..]);
+        value.CopyTo(destination[(headerLength + prefix.Length)..]);
+        return headerLength + length;
     }
 
     // RSA signatures have the modulus length; the handler compares it with the key size.
@@ -267,9 +272,13 @@ internal static class CoseSign1Reader
     // that declares more entries than the remaining input can hold, so later reads never allocate for such a count.
     // Each array entry needs at least one byte and each map entry at least two.
     internal static void RequireBoundedStructure(ReadOnlyMemory<byte> data, int maximumDepth)
+        => MeasureDepth(data, maximumDepth);
+
+    internal static int MeasureDepth(ReadOnlyMemory<byte> data, int maximumDepth)
     {
         var reader = new CborReader(data, CborConformanceMode.Strict);
         var depth = 0;
+        var deepest = 0;
         var started = false;
         while (!started || depth > 0)
         {
@@ -288,14 +297,14 @@ internal static class CoseSign1Reader
                         ?? throw new FormatException("Indefinite-length CBOR arrays are not supported.");
                     if (entries > reader.BytesRemaining)
                         throw new FormatException("A CBOR array declares more entries than the remaining input.");
-                    Enter(ref depth, maximumDepth);
+                    Enter();
                     break;
                 case CborReaderState.StartMap:
                     var pairs = reader.ReadStartMap()
                         ?? throw new FormatException("Indefinite-length CBOR maps are not supported.");
                     if (2L * pairs > reader.BytesRemaining)
                         throw new FormatException("A CBOR map declares more entries than the remaining input.");
-                    Enter(ref depth, maximumDepth);
+                    Enter();
                     break;
                 case CborReaderState.EndArray:
                     reader.ReadEndArray();
@@ -313,10 +322,13 @@ internal static class CoseSign1Reader
 
         RequireEnd(reader);
 
-        static void Enter(ref int depth, int maximumDepth)
+        return deepest;
+
+        void Enter()
         {
             if (++depth > maximumDepth)
                 throw new FormatException($"CBOR nesting exceeds the maximum depth of {maximumDepth}.");
+            deepest = Math.Max(deepest, depth);
         }
     }
 

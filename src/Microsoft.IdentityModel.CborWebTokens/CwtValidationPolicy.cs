@@ -111,6 +111,7 @@ internal sealed class CwtValidationPolicy
         {
             ValidIssuer = Issuer,
             ValidAudiences = Audiences,
+            IgnoreTrailingSlashWhenValidatingAudience = false,
             ConfigurationManager = ConfigurationManager,
             ValidAlgorithms = ValidAlgorithms,
             TokenReplayCache = TokenReplayCache,

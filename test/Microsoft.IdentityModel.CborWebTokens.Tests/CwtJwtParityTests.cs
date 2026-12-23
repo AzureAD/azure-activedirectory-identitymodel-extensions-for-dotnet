@@ -282,6 +282,30 @@ public class CwtJwtParityTests
         AssertSameOutcome(results, expectValid: staticKey);
     }
 
+    [Theory]
+    [InlineData("api://resource/", false, true, true)]
+    [InlineData("api://resource/", false, false, false)]
+    [InlineData("API://RESOURCE", true, false, true)]
+    [InlineData("API://RESOURCE", false, false, false)]
+    public async Task AudienceOptions_AreAppliedInBothFormats(string audience, bool ignoreCase, bool ignoreSlash, bool valid)
+    {
+        using var issuer = TestIssuer.Create(SecurityAlgorithms.EcdsaSha256, KeyId1);
+        var results = await ValidateBoth(issuer, TokenClaims.Default, () =>
+        {
+            var parameters = StaticParameters(issuer.PublicKey);
+            parameters.ValidAudience = audience;
+            parameters.IgnoreCaseWhenValidatingAudience = ignoreCase;
+            parameters.IgnoreTrailingSlashWhenValidatingAudience = ignoreSlash;
+            return parameters;
+        });
+
+        AssertSameOutcome(results, valid);
+        var policy = new CwtValidationPolicy(Issuer, [audience], [issuer.PublicKey]);
+        var strict = await new CwtTokenHandler().ValidateTokenAsync(issuer.CreateCwt(TokenClaims.Default), policy);
+        Assert.False(strict.IsValid);
+        Assert.IsType<SecurityTokenInvalidAudienceException>(strict.Exception);
+    }
+
     [Fact]
     public async Task WrongIssuer_FailsInBothFormats()
     {
@@ -425,6 +449,14 @@ public class CwtJwtParityTests
         var jwt = new ClaimsPrincipal(results.Jwt.ClaimsIdentity);
         var cwt = new ClaimsPrincipal(results.Cwt.ClaimsIdentity);
         Assert.Equal(groupCount, cwt.FindAll("groups").Count());
+        var token = Assert.IsType<CwtSecurityToken>(results.Cwt.SecurityToken);
+        Assert.False(token.TryGetPayloadValue<Guid[]>("groups", out _));
+        Assert.True(token.TryGetPayloadValue<object>("groups", out var raw));
+        var exported = Assert.IsType<string[]>(raw);
+        exported[0] = "changed";
+        Assert.True(token.TryGetPayloadValue<string[]>("groups", out var original));
+        Assert.Equal(groups, original);
+        Assert.All(cwt.FindAll("groups"), claim => Assert.Same(results.Cwt.ClaimsIdentity, claim.Subject));
         Assert.Equal(GroupValues(jwt), GroupValues(cwt));
         foreach (var group in new[] { Group(1), Group(groupCount), Group(groupCount + 1) })
             Assert.Equal(jwt.HasClaim("groups", group), cwt.HasClaim("groups", group));

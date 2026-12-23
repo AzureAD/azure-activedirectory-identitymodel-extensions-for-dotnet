@@ -197,12 +197,22 @@ The handler rejects these `TokenValidationParameters` settings, rather than skip
 | `TokenReader` | The handler reads only the COSE_Sign1 profile. |
 | `TransformBeforeSignatureValidation` | The signature covers the original COSE bytes. |
 | `TypeValidator`, `ValidTypes` | CWT has no JOSE `typ` header. |
-| `IgnoreCaseWhenValidatingAudience` | RFC 8392 compares audiences case-sensitively. |
 | `ValidateActor` | CWT actor tokens are not supported. |
 | `ValidateSignatureLast` | The handler always validates the signature first. |
 | `ValidateIssuer`, `ValidateAudience`, `ValidateLifetime`, `ValidateIssuerSigningKey`, `RequireAudience`, `RequireExpirationTime`, `RequireSignedTokens` set to false | The experimental profile requires these checks. |
-Audiences use exact, case-sensitive matching (RFC 8392 / RFC 7519 StringOrURI):
-the trailing-slash tolerance is turned off and `IgnoreCaseWhenValidatingAudience` is rejected.
+
+`CwtValidationPolicy` uses exact, case-sensitive audience matching. `TokenValidationParameters`
+honors the same case and trailing-slash options as JWT. For exact matching, set both
+`IgnoreTrailingSlashWhenValidatingAudience` and `IgnoreCaseWhenValidatingAudience` to false.
+
+The validating handler enforces its own size and depth limits even for an already parsed token.
+For multiple failed signature attempts, the outer exception retains an `AggregateException`
+with each key's `KeyId` and `FailureType` in `Data` and the original cause in `InnerException`.
+A single attempt retains the original cause directly.
+
+The default path creates the claims identity on first access. Custom identity factories and
+name or role retrievers run during validation so that their failures still return an invalid result.
+
 The replay cache (used when `ValidateTokenReplay` is true) and `TokenReplayValidator` receive the base64url SHA-256 of the COSE
 signature input (protected headers and payload), not the transport string. The value
 is recorded only after the signature, issuer, audience and lifetime checks pass. Optional tag 61 and ECDSA signature

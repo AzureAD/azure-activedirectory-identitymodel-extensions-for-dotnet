@@ -43,6 +43,7 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
         internal ReadOnlyMemory<byte> Payload { get; }
         internal ReadOnlyMemory<byte> Signature { get; }
         internal int CoseAlgorithm { get; }
+        internal int PayloadDepth { get; private init; }
 
         IEnumerable<string> ITokenPayloadReader.PayloadClaimNames => _claims.Keys;
 
@@ -84,35 +85,43 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
         public override DateTime ValidTo => Expires ?? DateTime.MinValue;
 
         internal IEnumerable<Claim> GetClaims(string issuer)
+            => GetClaims(issuer, null);
+
+        internal IEnumerable<Claim> GetClaims(string issuer, ClaimsIdentity? subject)
         {
             foreach (var (name, value) in _claims)
             {
-                if (value is string[] values)
+                if (value is Guid[] ids)
+                {
+                    foreach (var id in ids)
+                        yield return new Claim(name, id.ToString("D"), ClaimValueTypes.String, issuer, issuer, subject);
+                }
+                else if (value is string[] values)
                 {
                     foreach (var item in values)
                     {
-                        yield return new Claim(name, item, ClaimValueTypes.String, issuer);
+                        yield return new Claim(name, item, ClaimValueTypes.String, issuer, issuer, subject);
                     }
                 }
                 else if (value is long number)
                 {
-                    yield return new Claim(name, number.ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64, issuer);
+                    yield return new Claim(name, number.ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64, issuer, issuer, subject);
                 }
                 else if (value is ulong unsignedNumber)
                 {
-                    yield return new Claim(name, unsignedNumber.ToString(CultureInfo.InvariantCulture), ClaimValueTypes.UInteger64, issuer);
+                    yield return new Claim(name, unsignedNumber.ToString(CultureInfo.InvariantCulture), ClaimValueTypes.UInteger64, issuer, issuer, subject);
                 }
                 else if (value is bool boolean)
                 {
-                    yield return new Claim(name, boolean ? "true" : "false", ClaimValueTypes.Boolean, issuer);
+                    yield return new Claim(name, boolean ? "true" : "false", ClaimValueTypes.Boolean, issuer, issuer, subject);
                 }
                 else if (value is BinaryAio aio)
                 {
-                    yield return new Claim(name, aio.Text, ClaimValueTypes.String, issuer);
+                    yield return new Claim(name, aio.Text, ClaimValueTypes.String, issuer, issuer, subject);
                 }
                 else if (value is double real)
                 {
-                    yield return new Claim(name, real.ToString("R", CultureInfo.InvariantCulture), ClaimValueTypes.Double, issuer);
+                    yield return new Claim(name, real.ToString("R", CultureInfo.InvariantCulture), ClaimValueTypes.Double, issuer, issuer, subject);
                 }
                 else if (value is JsonElement { ValueKind: JsonValueKind.Array } array)
                 {
@@ -126,7 +135,7 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
                 }
                 else
                 {
-                    yield return new Claim(name, (string)value, ClaimValueTypes.String, issuer);
+                    yield return new Claim(name, (string)value, ClaimValueTypes.String, issuer, issuer, subject);
                 }
             }
         }
@@ -160,7 +169,16 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
         {
             if (_claims.TryGetValue(name, out var raw))
             {
-                if (raw is string[] strings)
+                if (raw is Guid[] ids)
+                {
+                    if (!typeof(T).IsAssignableFrom(typeof(string[])))
+                    {
+                        value = default;
+                        return false;
+                    }
+                    raw = Array.ConvertAll(ids, static id => id.ToString("D"));
+                }
+                else if (raw is string[] strings && raw is T)
                     raw = strings.Clone();
                 else if (raw is BinaryAio aio)
                     raw = typeof(T) == typeof(byte[]) ? aio.Bytes.Clone() : aio.Text;
@@ -180,6 +198,7 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
         public string KeyId { get; }
 
         private SecondarySignatureProof? _secondaryProof;
+        private int SecondarySignatureStart { get; init; }
 
         // Returns copies of the secondary signing input (Sig_structure without xms_sig2) and signature.
         internal bool TryGetSecondarySignature(out ReadOnlyMemory<byte> signingInput, out ReadOnlyMemory<byte> signature)
@@ -198,7 +217,7 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
         }
 
         internal SecondarySignatureProof GetSecondarySignatureProof() =>
-            _secondaryProof ??= MicrosoftCwtClaimsProfile.ReadSecondarySignatureProof(ProtectedHeaders, Payload);
+            _secondaryProof ??= MicrosoftCwtClaimsProfile.CreateSecondaryProof(ProtectedHeaders, Payload, _claims, SecondarySignatureStart);
 
         internal sealed class SecondarySignatureProof
         {
@@ -244,9 +263,9 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
         internal static CwtSecurityToken Read(string encodedToken, int maximumDepth = DefaultMaximumDepth)
         {
             var envelope = CoseSign1Reader.Read(encodedToken);
-            CoseSign1Reader.RequireBoundedStructure(envelope.Payload, maximumDepth);
-            var claims = MicrosoftCwtClaimsProfile.ReadClaims(envelope.Payload);
-            return new CwtSecurityToken(encodedToken, envelope, claims);
+            var depth = CoseSign1Reader.MeasureDepth(envelope.Payload, maximumDepth);
+            var claims = MicrosoftCwtClaimsProfile.ReadClaims(envelope.Payload, out var signatureStart);
+            return new CwtSecurityToken(encodedToken, envelope, claims) { PayloadDepth = depth, SecondarySignatureStart = signatureStart };
         }
 
         private string GetString(string name) => _claims.TryGetValue(name, out var value) ? (string)value : string.Empty;

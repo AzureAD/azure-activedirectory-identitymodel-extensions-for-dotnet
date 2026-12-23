@@ -138,6 +138,29 @@ public class CwtSignatureValidationTests
     }
 
     [Fact]
+    public async Task ResolverFailures_PreserveEachKeyAndCause()
+    {
+        using var issuer = TestIssuer.Create(SecurityAlgorithms.EcdsaSha256, KeyId1);
+        using var wrongKey = TestIssuer.Create(SecurityAlgorithms.EcdsaSha256, KeyId1);
+        using var incompatible = TestIssuer.Create(SecurityAlgorithms.RsaSha256, CwtJwtParityTests.KeyId2);
+        var parameters = Parameters(issuer.PublicKey);
+        parameters.IssuerSigningKeyResolver = (_, _, _, _) => [wrongKey.PublicKey, incompatible.PublicKey];
+
+        var result = await Validate(issuer.CreateCwt(TokenClaims.Default), parameters);
+
+        Assert.False(result.IsValid);
+        var outer = Assert.IsType<SecurityTokenInvalidSignatureException>(result.Exception);
+        var failures = Assert.IsType<AggregateException>(outer.InnerException).InnerExceptions;
+        Assert.Equal(2, failures.Count);
+        Assert.Equal(KeyId1, failures[0].Data["KeyId"]);
+        Assert.Equal("SignatureVerificationFailed", failures[0].Data["FailureType"]);
+        Assert.IsType<SecurityTokenInvalidSignatureException>(failures[0].InnerException);
+        Assert.Equal(CwtJwtParityTests.KeyId2, failures[1].Data["KeyId"]);
+        Assert.Equal("AlgorithmNotSupported", failures[1].Data["FailureType"]);
+        Assert.IsType<SecurityTokenInvalidAlgorithmException>(failures[1].InnerException);
+    }
+
+    [Fact]
     public async Task TwoDistinctKeysWithTheSameKeyId_AreRejectedAsAmbiguous()
     {
         // Arrange
