@@ -17,8 +17,8 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
     /// </summary>
     internal sealed class CwtSecurityToken : SecurityToken, ITokenPayloadReader
     {
-        /// <summary>The maximum base64url token length supported by this experimental profile.</summary>
-        public const int MaximumEncodedLength = 16_384;
+        /// <summary>The default maximum nesting depth of CBOR arrays and maps in the claims payload. The claims map is depth 1.</summary>
+        public const int DefaultMaximumDepth = 32;
         private readonly Dictionary<string, object> _claims;
 
         private CwtSecurityToken(string encodedToken, CoseSign1Reader.Envelope envelope, Dictionary<string, object> claims)
@@ -71,7 +71,7 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
         }
 
         /// <inheritdoc/>
-        public override string Id => GetString("jti");
+        public override string Id => GetString("uti");
         /// <inheritdoc/>
         public override string Issuer => GetString("iss");
         /// <inheritdoc/>
@@ -110,9 +110,19 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
                 {
                     yield return new Claim(name, aio.Text, ClaimValueTypes.String, issuer);
                 }
+                else if (value is double real)
+                {
+                    yield return new Claim(name, real.ToString("R", CultureInfo.InvariantCulture), ClaimValueTypes.Double, issuer);
+                }
+                else if (value is JsonElement { ValueKind: JsonValueKind.Array } array)
+                {
+                    // As for JWT, an array gives one claim for each entry.
+                    foreach (var item in array.EnumerateArray())
+                        yield return CreateJsonClaim(name, item, issuer);
+                }
                 else if (value is JsonElement json)
                 {
-                    yield return new Claim(name, json.GetRawText(), "JSON", issuer);
+                    yield return CreateJsonClaim(name, json, issuer);
                 }
                 else
                 {
@@ -120,6 +130,25 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
                 }
             }
         }
+
+        // The claim value types that JsonWebToken uses for the same JSON values.
+        private static Claim CreateJsonClaim(string name, JsonElement value, string issuer) => value.ValueKind switch
+        {
+            JsonValueKind.String => new Claim(name, value.GetString()!, ClaimValueTypes.String, issuer),
+            JsonValueKind.True => new Claim(name, "true", ClaimValueTypes.Boolean, issuer),
+            JsonValueKind.False => new Claim(name, "false", ClaimValueTypes.Boolean, issuer),
+            JsonValueKind.Null => new Claim(name, string.Empty, JsonNullClaimValueType, issuer),
+            JsonValueKind.Number when value.TryGetInt64(out var number)
+                => new Claim(name, number.ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64, issuer),
+            JsonValueKind.Number => new Claim(name, value.GetRawText(), ClaimValueTypes.Double, issuer),
+            JsonValueKind.Array => new Claim(name, value.GetRawText(), JsonArrayClaimValueType, issuer),
+            _ => new Claim(name, value.GetRawText(), JsonClaimValueType, issuer),
+        };
+
+        // The JsonClaimValueTypes values of Microsoft.IdentityModel.JsonWebTokens, which this package does not reference.
+        private const string JsonClaimValueType = "JSON";
+        private const string JsonArrayClaimValueType = "JSON_ARRAY";
+        private const string JsonNullClaimValueType = "JSON_NULL";
 
         /// <summary>Reads a typed, unvalidated claim by its normalized name.</summary>
         /// <typeparam name="T">The requested claim value type.</typeparam>
@@ -212,9 +241,10 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
             internal string Text { get; }
         }
 
-        internal static CwtSecurityToken Read(string encodedToken)
+        internal static CwtSecurityToken Read(string encodedToken, int maximumDepth = DefaultMaximumDepth)
         {
             var envelope = CoseSign1Reader.Read(encodedToken);
+            CoseSign1Reader.RequireBoundedStructure(envelope.Payload, maximumDepth);
             var claims = MicrosoftCwtClaimsProfile.ReadClaims(envelope.Payload);
             return new CwtSecurityToken(encodedToken, envelope, claims);
         }

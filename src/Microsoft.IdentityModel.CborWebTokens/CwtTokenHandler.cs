@@ -32,10 +32,27 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental;
 /// </remarks>
 internal sealed class CwtTokenHandler : TokenHandler
 {
-    /// <summary>Initializes a handler with the experimental encoded-token size limit.</summary>
+    /// <summary>
+    /// Initializes a handler. <see cref="TokenHandler.MaximumTokenSizeInBytes"/> has the JWT default,
+    /// <see cref="TokenValidationParameters.DefaultMaximumTokenSizeInBytes"/>, and limits the number of base64url characters.
+    /// </summary>
     public CwtTokenHandler()
     {
-        MaximumTokenSizeInBytes = CwtSecurityToken.MaximumEncodedLength;
+    }
+
+    private int _maximumDepth = CwtSecurityToken.DefaultMaximumDepth;
+
+    /// <summary>
+    /// Gets or sets the maximum nesting depth of CBOR arrays and maps in the claims payload. The claims map is depth 1.
+    /// The default is <see cref="CwtSecurityToken.DefaultMaximumDepth"/>.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is less than 1.</exception>
+    public int MaximumDepth
+    {
+        get => _maximumDepth;
+        set => _maximumDepth = value < 1
+            ? throw LogHelper.LogExceptionMessage(new ArgumentOutOfRangeException(nameof(value), "The maximum depth must be at least 1."))
+            : value;
     }
 
     /// <inheritdoc/>
@@ -56,10 +73,10 @@ internal sealed class CwtTokenHandler : TokenHandler
 
         try
         {
-            return CwtSecurityToken.Read(token);
+            return CwtSecurityToken.Read(token, MaximumDepth);
         }
         catch (Exception ex) when (ex is FormatException or CborContentException or InvalidOperationException
-            or ArgumentException or CryptographicException or OverflowException)
+            or ArgumentException or CryptographicException or OverflowException or System.Text.Json.JsonException)
         {
             throw LogHelper.LogExceptionMessage(new SecurityTokenMalformedException(
                 $"CWT does not match the experimental profile: {ex.Message}", ex));

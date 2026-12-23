@@ -105,24 +105,29 @@ internal static class MicrosoftCwtClaimsProfile
         return value.Length == 0 ? null : value;
     }
 
-    // Claims maps hold at most 64 entries, so the header is one or two bytes.
-    private static byte[] EncodeMapHeader(int count) =>
-        count < 24 ? new[] { (byte)(0xA0 | count) } : new[] { (byte)0xB8, (byte)count };
+    // The shortest-form CBOR header of a definite-length map (RFC 8949 §4.2.1).
+    private static byte[] EncodeMapHeader(int count) => count switch
+    {
+        < 24 => new[] { (byte)(0xA0 | count) },
+        <= byte.MaxValue => new[] { (byte)0xB8, (byte)count },
+        <= ushort.MaxValue => new[] { (byte)0xB9, (byte)(count >> 8), (byte)count },
+        _ => new[] { (byte)0xBA, (byte)(count >> 24), (byte)(count >> 16), (byte)(count >> 8), (byte)count },
+    };
+
+    // CoseSign1Reader.RequireBoundedStructure has already limited the depth and the declared lengths of the payload.
     internal static Dictionary<string, object> ReadClaims(ReadOnlyMemory<byte> payload)
     {
         var reader = new CborReader(payload, CborConformanceMode.Strict);
-        var count = reader.ReadStartMap();
-        if (count is null or > 64)
-        {
-            throw new FormatException("Expected a definite claims map with at most 64 entries.");
-        }
+        var count = reader.ReadStartMap()
+            ?? throw new FormatException("Expected a definite claims map.");
 
         var claims = new Dictionary<string, object>(StringComparer.Ordinal);
         var hasExtensionMap = false;
         for (var i = 0; i < count; i++)
         {
             var name = ReadClaimName(reader, out var isUnknownLabel);
-            var normalizedName = name switch { "cti" => "jti", "scope" => "scp", _ => name };
+            // cti projects as uti, the name that Entra uses for the token identifier in JWT.
+            var normalizedName = name switch { "cti" => "uti", "scope" => "scp", _ => name };
             if (name == "ext_map")
             {
                 // Other duplicates fail when the claim is added.
@@ -133,8 +138,8 @@ internal static class MicrosoftCwtClaimsProfile
                 continue;
             }
 
-            if (name.Length is 0 or > 128)
-                throw new FormatException("Claim names must contain 1 to 128 characters.");
+            if (name.Length == 0)
+                throw new FormatException("Claim names must not be empty.");
             if (claims.ContainsKey(normalizedName))
             {
                 throw new FormatException("Duplicate normalized claim name.");
@@ -145,27 +150,24 @@ internal static class MicrosoftCwtClaimsProfile
                 "iss" or "sub" or "idtyp" or "scp" or "scope" or "ver" or "name"
                     or "preferred_username" or "email" or "acr" or "rh" => reader.ReadTextString(),
                 "tid" or "oid" or "azp" => ReadUuidOrText(reader),
-                "aud" when reader.PeekState() == CborReaderState.StartArray => ReadStrings(reader),
+                "aud" when reader.PeekState() == CborReaderState.StartArray => ReadStrings(reader, allowUuid: true),
                 "aud" => ReadUuidOrText(reader),
-                "groups" => ReadStrings(reader, 200, allowUuid: true),
-                "wids" => ReadStrings(reader, 64, allowUuid: true),
-                "roles" or "amr" or "acrs" or "xms_cc" or "signin_state" => ReadStrings(reader, 64),
+                "groups" or "wids" => ReadStrings(reader, allowUuid: true),
+                "roles" or "amr" or "acrs" or "xms_cc" or "signin_state" => ReadStrings(reader),
                 "exp" or "nbf" or "iat" => ReadDate(reader),
                 "cti" => reader.PeekState() == CborReaderState.TextString
                     ? reader.ReadTextString() : Base64UrlEncoder.Encode(reader.ReadByteString()),
                 "cnf" => ReadConfirmation(reader),
                 "ipaddr" => ReadIpAddress(reader),
                 "azpacr" or "auth_time" or "xms_mfa_auth_time" or "xms_tcdt" or "xms_idrel" => ReadIntegerOrText(reader),
-                "hasgroups" => reader.ReadBoolean(),
+                "hasgroups" or "haswids" => reader.ReadBoolean(),
                 "aio" => ReadAio(reader),
-                "jti" => throw new FormatException("Use cti for the token identifier."),
+                "jti" or "uti" => throw new FormatException("Use cti for the token identifier."),
                 SecondarySignatureName when reader.PeekState() == CborReaderState.ByteString
                     => Base64UrlEncoder.Encode(reader.ReadByteString()),
                 _ => ReadExtensionClaim(reader),
             };
             claims.Add(normalizedName, value);
-            if (claims.Count > 64)
-                throw new FormatException("Expanded claims exceed the bounded claim profile.");
         }
 
         reader.ReadEndMap();
@@ -208,7 +210,7 @@ internal static class MicrosoftCwtClaimsProfile
         var encoded = reader.ReadEncodedValue().ToArray();
         var arrayReader = new CborReader(encoded, CborConformanceMode.Strict);
         if (arrayReader.PeekState() == CborReaderState.StartArray
-            && arrayReader.ReadStartArray() is int count and <= 64)
+            && arrayReader.ReadStartArray() is int count)
         {
             var values = new string[count];
             var i = 0;
@@ -223,19 +225,16 @@ internal static class MicrosoftCwtClaimsProfile
 
     private static void ReadExtensionMap(CborReader reader, Dictionary<string, object> claims)
     {
-        var count = reader.ReadStartMap();
-        if (count is null or > 64)
-            throw new FormatException("Expected a definite extension map with at most 64 entries.");
+        var count = reader.ReadStartMap()
+            ?? throw new FormatException("Expected a definite extension map.");
         for (var i = 0; i < count; i++)
         {
             var name = reader.ReadTextString();
-            if (name.Length is 0 or > 128 || CwtClaimTypeMapping.IsProtectedExtensionClaimName(name))
-                throw new FormatException("Extension names must be bounded and must not shadow registered claims.");
+            if (name.Length == 0 || CwtClaimTypeMapping.IsProtectedExtensionClaimName(name))
+                throw new FormatException("Extension names must not be empty and must not shadow registered claims.");
             var value = ReadExtensionClaim(reader);
             if (!claims.TryAdd(name, value))
                 throw new FormatException("Duplicate normalized claim name.");
-            if (claims.Count > 64)
-                throw new FormatException("Expanded claims exceed the bounded claim profile.");
         }
         reader.ReadEndMap();
     }
@@ -277,31 +276,158 @@ internal static class MicrosoftCwtClaimsProfile
         return reader.ReadInt64();
     }
 
+    // RFC 8747 §3.1 registers the cnf members with integer labels; label 3 is kid, a byte string. Entra puts UTF-8 text
+    // in that byte string, so a kid that is valid UTF-8 projects as that text. Text names keep the earlier projection.
+    private const int ConfirmationKeyIdLabel = 3;
+
     private static object ReadConfirmation(CborReader reader)
     {
         if (reader.PeekState() == CborReaderState.TextString)
             return reader.ReadTextString();
         var count = reader.ReadStartMap();
-        if (count is null or 0 or > 64)
-            throw new FormatException("Expected a bounded confirmation map.");
+        if (count is null or 0)
+            throw new FormatException("Expected a definite, non-empty confirmation map.");
         var names = new HashSet<string>(StringComparer.Ordinal);
         var buffer = new ArrayBufferWriter<byte>();
-        using var jsonWriter = new Utf8JsonWriter(buffer);
-        jsonWriter.WriteStartObject();
-        for (var i = 0; i < count; i++)
+        using (var jsonWriter = new Utf8JsonWriter(buffer))
         {
-            var name = reader.ReadTextString();
-            if (name.Length is 0 or > 128)
-                throw new FormatException("Confirmation names must contain 1 to 128 characters.");
-            var value = reader.PeekState() == CborReaderState.TextString
-                ? reader.ReadTextString() : Base64UrlEncoder.Encode(reader.ReadByteString());
-            if (!names.Add(name))
-                throw new FormatException("Duplicate confirmation name.");
-            jsonWriter.WriteString(name, value);
+            jsonWriter.WriteStartObject();
+            for (var i = 0; i < count; i++)
+            {
+                string name;
+                if (reader.PeekState() == CborReaderState.TextString)
+                {
+                    name = reader.ReadTextString();
+                    if (name.Length == 0)
+                        throw new FormatException("Confirmation names must not be empty.");
+                    if (!names.Add(name))
+                        throw new FormatException("Duplicate confirmation name.");
+                    jsonWriter.WritePropertyName(name);
+                    switch (reader.PeekState())
+                    {
+                        case CborReaderState.TextString:
+                            jsonWriter.WriteStringValue(reader.ReadTextString());
+                            break;
+                        case CborReaderState.ByteString:
+                            jsonWriter.WriteStringValue(Base64UrlEncoder.Encode(reader.ReadByteString()));
+                            break;
+                        default:
+                            WriteJsonValue(reader, jsonWriter);
+                            break;
+                    }
+                    continue;
+                }
+
+                var label = reader.ReadInt64();
+                name = label == ConfirmationKeyIdLabel ? "kid" : label.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (!names.Add(name))
+                    throw new FormatException("Duplicate confirmation name.");
+                jsonWriter.WritePropertyName(name);
+                if (label == ConfirmationKeyIdLabel)
+                    jsonWriter.WriteStringValue(ReadConfirmationKeyId(reader));
+                else
+                    WriteJsonValue(reader, jsonWriter);
+            }
+            reader.ReadEndMap();
+            jsonWriter.WriteEndObject();
         }
-        reader.ReadEndMap();
-        jsonWriter.WriteEndObject();
-        jsonWriter.Flush();
+
+        using var document = JsonDocument.Parse(buffer.WrittenMemory);
+        return document.RootElement.Clone();
+    }
+
+    private static string ReadConfirmationKeyId(CborReader reader)
+    {
+        var bytes = reader.ReadByteString();
+        if (bytes.Length == 0)
+            throw new FormatException("The confirmation kid must not be empty.");
+        try
+        {
+            return StrictUtf8.GetString(bytes);
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+            return Base64UrlEncoder.Encode(bytes);
+        }
+    }
+
+    private static readonly System.Text.UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    // Converts one CBOR value to JSON: maps with text keys, arrays, text, integers, booleans, null, finite floats,
+    // and byte strings (as base64url). Tags, undefined and other simple values have no JSON form and are rejected.
+    private static void WriteJsonValue(CborReader reader, Utf8JsonWriter writer)
+    {
+        switch (reader.PeekState())
+        {
+            case CborReaderState.TextString:
+                writer.WriteStringValue(reader.ReadTextString());
+                break;
+            case CborReaderState.ByteString:
+                writer.WriteStringValue(Base64UrlEncoder.Encode(reader.ReadByteString()));
+                break;
+            case CborReaderState.UnsignedInteger:
+                writer.WriteNumberValue(reader.ReadUInt64());
+                break;
+            case CborReaderState.NegativeInteger:
+                writer.WriteNumberValue(reader.ReadInt64());
+                break;
+            case CborReaderState.Boolean:
+                writer.WriteBooleanValue(reader.ReadBoolean());
+                break;
+            case CborReaderState.Null:
+                reader.ReadNull();
+                writer.WriteNullValue();
+                break;
+            case CborReaderState.HalfPrecisionFloat:
+            case CborReaderState.SinglePrecisionFloat:
+            case CborReaderState.DoublePrecisionFloat:
+                writer.WriteNumberValue(ReadFiniteDouble(reader));
+                break;
+            case CborReaderState.StartArray:
+                var length = reader.ReadStartArray()
+                    ?? throw new FormatException("Indefinite-length CBOR arrays are not supported.");
+                writer.WriteStartArray();
+                for (var i = 0; i < length; i++)
+                    WriteJsonValue(reader, writer);
+                reader.ReadEndArray();
+                writer.WriteEndArray();
+                break;
+            case CborReaderState.StartMap:
+                var count = reader.ReadStartMap()
+                    ?? throw new FormatException("Indefinite-length CBOR maps are not supported.");
+                writer.WriteStartObject();
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                for (var i = 0; i < count; i++)
+                {
+                    if (reader.PeekState() != CborReaderState.TextString)
+                        throw new FormatException("Nested claim maps must use text keys.");
+                    var name = reader.ReadTextString();
+                    if (!names.Add(name))
+                        throw new FormatException("Duplicate nested claim name.");
+                    writer.WritePropertyName(name);
+                    WriteJsonValue(reader, writer);
+                }
+                reader.ReadEndMap();
+                writer.WriteEndObject();
+                break;
+            default:
+                throw new FormatException("Claim values must not contain CBOR tags or simple values other than true, false and null.");
+        }
+    }
+
+    private static double ReadFiniteDouble(CborReader reader)
+    {
+        var value = reader.ReadDouble();
+        if (!double.IsFinite(value))
+            throw new FormatException("Claim values must not be NaN or infinite.");
+        return value;
+    }
+
+    private static JsonElement ReadJsonElement(CborReader reader)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+            WriteJsonValue(reader, writer);
         using var document = JsonDocument.Parse(buffer.WrittenMemory);
         return document.RootElement.Clone();
     }
@@ -322,24 +448,56 @@ internal static class MicrosoftCwtClaimsProfile
         return new CwtSecurityToken.BinaryAio(bytes, base64Url ? Base64UrlEncoder.Encode(bytes) : Convert.ToBase64String(bytes));
     }
 
-    private static object ReadExtensionClaim(CborReader reader) => reader.PeekState() switch
+    // Text, integers, booleans, finite floats and text arrays keep their native types. Other values (for example the
+    // nested _claim_names and _claim_sources maps, mixed arrays, null and byte strings) become a JsonElement, as JWT
+    // gives for nested JSON.
+    private static object ReadExtensionClaim(CborReader reader)
     {
-        CborReaderState.TextString => reader.ReadTextString(),
-        CborReaderState.UnsignedInteger or CborReaderState.NegativeInteger => ReadInteger(reader),
-        CborReaderState.Boolean => reader.ReadBoolean(),
-        CborReaderState.StartArray => ReadStrings(reader, 64),
-        _ => throw new FormatException("Extension claims support text, 64-bit integers, booleans and text arrays only."),
-    };
-
-    private static string[] ReadStrings(CborReader reader, int maximumCount = 8, bool allowUuid = false)
-    {
-        var count = reader.ReadStartArray();
-        if (count is null || count > maximumCount)
+        switch (reader.PeekState())
         {
-            throw new FormatException("String array exceeds the bounded claim profile.");
+            case CborReaderState.TextString:
+                return reader.ReadTextString();
+            case CborReaderState.UnsignedInteger:
+            case CborReaderState.NegativeInteger:
+                return ReadInteger(reader);
+            case CborReaderState.Boolean:
+                return reader.ReadBoolean();
+            case CborReaderState.HalfPrecisionFloat:
+            case CborReaderState.SinglePrecisionFloat:
+            case CborReaderState.DoublePrecisionFloat:
+                return ReadFiniteDouble(reader);
+            case CborReaderState.StartArray:
+                var encoded = reader.ReadEncodedValue();
+                if (TryReadTextArray(encoded) is { } texts)
+                    return texts;
+                return ReadJsonElement(new CborReader(encoded, CborConformanceMode.Strict));
+            default:
+                return ReadJsonElement(reader);
         }
+    }
 
+    private static string[]? TryReadTextArray(ReadOnlyMemory<byte> encoded)
+    {
+        var reader = new CborReader(encoded, CborConformanceMode.Strict);
+        var count = reader.ReadStartArray();
+        if (count is null)
+            return null;
         var values = new string[count.Value];
+        for (var i = 0; i < values.Length; i++)
+        {
+            if (reader.PeekState() != CborReaderState.TextString)
+                return null;
+            values[i] = reader.ReadTextString();
+        }
+        return values;
+    }
+
+    private static string[] ReadStrings(CborReader reader, bool allowUuid = false)
+    {
+        var count = reader.ReadStartArray()
+            ?? throw new FormatException("Expected a definite string array.");
+
+        var values = new string[count];
         for (var i = 0; i < values.Length; i++)
         {
             values[i] = allowUuid ? ReadUuidOrText(reader) : reader.ReadTextString();

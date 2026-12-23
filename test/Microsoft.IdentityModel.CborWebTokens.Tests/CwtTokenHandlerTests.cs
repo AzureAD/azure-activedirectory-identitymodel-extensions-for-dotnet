@@ -178,7 +178,6 @@ public class CwtTokenHandlerTests
     [InlineData("duplicate-typ")]
     [InlineData("duplicate-kid")]
     [InlineData("critical-header")]
-    [InlineData("oversized-kid")]
     public async Task ProfileProtectedHeaders_RejectMalformedOrUnsupportedValues(string mutation)
     {
         // Arrange
@@ -202,7 +201,7 @@ public class CwtTokenHandlerTests
             if (mutation != "missing-kid")
             {
                 writer.WriteInt32(4);
-                writer.WriteByteString(mutation == "oversized-kid" ? new byte[129] : MockIssuer.KeyIdBytes);
+                writer.WriteByteString(MockIssuer.KeyIdBytes);
             }
             writer.WriteInt32(mutation switch { "duplicate-kid" => 4, "critical-header" => 2, _ => 16 });
             if (mutation == "text-typ") writer.WriteTextString("application/cwt");
@@ -227,10 +226,9 @@ public class CwtTokenHandlerTests
     [InlineData("bad-uuid")]
     [InlineData("bad-ip")]
     [InlineData("bad-group")]
-    [InlineData("oversized-array")]
-    [InlineData("oversized-groups")]
-    [InlineData("nested-extension")]
-    [InlineData("expanded-limit")]
+    [InlineData("uti-text-name")]
+    [InlineData("nested-tag")]
+    [InlineData("nested-non-text-key")]
     [InlineData("duplicate-extension")]
     [InlineData("duplicate-extension-reversed")]
     [InlineData("duplicate-extension-map")]
@@ -255,25 +253,15 @@ public class CwtTokenHandlerTests
                 case "bad-group":
                     writer.WriteInt32(-68002); writer.WriteStartArray(1);
                     writer.WriteByteString(new byte[17]); writer.WriteEndArray(); break;
-                case "oversized-array":
-                    writer.WriteInt32(-65555); writer.WriteStartArray(65);
-                    for (var i = 0; i < 65; i++) writer.WriteTextString("value");
+                case "uti-text-name":
+                    writer.WriteTextString("uti"); writer.WriteTextString("forged"); break;
+                case "nested-tag":
+                    writer.WriteTextString("extension"); writer.WriteStartArray(1);
+                    writer.WriteTag(CborTag.DateTimeString); writer.WriteTextString("2020-01-01T00:00:00Z");
                     writer.WriteEndArray(); break;
-                case "oversized-groups":
-                    writer.WriteInt32(-68002); writer.WriteStartArray(201);
-                    for (var i = 0; i < 201; i++) writer.WriteByteString(new byte[16]);
-                    writer.WriteEndArray(); break;
-                case "nested-extension":
-                    writer.WriteInt32(-65550); writer.WriteStartMap(1);
-                    writer.WriteTextString("extension"); writer.WriteStartMap(0); writer.WriteEndMap();
-                    writer.WriteEndMap(); break;
-                case "expanded-limit":
-                    writer.WriteInt32(-65550); writer.WriteStartMap(55);
-                    for (var i = 0; i < 55; i++)
-                    {
-                        writer.WriteTextString("extension" + i); writer.WriteTextString("value");
-                    }
-                    writer.WriteEndMap(); break;
+                case "nested-non-text-key":
+                    writer.WriteTextString("extension"); writer.WriteStartMap(1);
+                    writer.WriteInt32(1); writer.WriteTextString("value"); writer.WriteEndMap(); break;
                 case "duplicate-extension":
                     writer.WriteTextString("custom"); writer.WriteTextString("first");
                     writer.WriteInt32(-65550); writer.WriteStartMap(1);
@@ -298,13 +286,248 @@ public class CwtTokenHandlerTests
     }
 
     [Theory]
-    [InlineData(-68011, "text", "cwt_claim_-68011", "new-claim")]
+    [InlineData("large-array")]
+    [InlineData("large-groups")]
+    [InlineData("many-extensions")]
+    [InlineData("long-name")]
+    public async Task ProfileClaims_HaveNoFixedCountOrLengthLimits(string shape)
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateProfileToken(writeExtension: writer =>
+        {
+            switch (shape)
+            {
+                case "large-array":
+                    writer.WriteInt32(-65555); writer.WriteStartArray(300);
+                    for (var i = 0; i < 300; i++) writer.WriteTextString("value");
+                    writer.WriteEndArray(); break;
+                case "large-groups":
+                    writer.WriteInt32(-68002); writer.WriteStartArray(1000);
+                    for (var i = 0; i < 1000; i++) writer.WriteByteString(new byte[16]);
+                    writer.WriteEndArray(); break;
+                case "many-extensions":
+                    writer.WriteInt32(-65550); writer.WriteStartMap(300);
+                    for (var i = 0; i < 300; i++)
+                    {
+                        writer.WriteTextString("extension" + i); writer.WriteTextString("value");
+                    }
+                    writer.WriteEndMap(); break;
+                case "long-name":
+                    writer.WriteTextString(new string('n', 1000)); writer.WriteTextString("value"); break;
+            }
+        }, extensionCount: 1);
+
+        // Act
+        var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        var expectedCount = shape switch { "large-array" => 300, "large-groups" => 1000, _ => 1 };
+        var claimType = shape switch
+        {
+            "large-array" => "signin_state", "large-groups" => "groups", "many-extensions" => "extension299", _ => new string('n', 1000),
+        };
+        Assert.Equal(expectedCount, result.ClaimsIdentity.FindAll(claimType).Count());
+    }
+
+    [Fact]
+    public void ProtectedKeyId_HasNoFixedLengthLimit()
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var kid = new byte[129];
+        var encoded = issuer.CreateProfileToken(writeHeaders: writer =>
+        {
+            writer.WriteStartMap(2);
+            writer.WriteInt32(1); writer.WriteInt32(-7);
+            writer.WriteInt32(4); writer.WriteByteString(kid);
+            writer.WriteEndMap();
+        });
+
+        // Act
+        var token = new CwtTokenHandler().ReadCwtToken(encoded);
+
+        // Assert
+        Assert.Equal(Base64UrlEncoder.Encode(kid), token.KeyId);
+    }
+
+    [Theory]
+    [InlineData(32, true)]
+    [InlineData(33, false)]
+    public async Task MaximumDepth_LimitsNestedClaimValues(int depth, bool expectedValid)
+    {
+        // Arrange: the claims map is depth 1, so depth - 1 nested arrays give the total depth.
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateProfileToken(writeExtension: writer =>
+        {
+            writer.WriteTextString("nested");
+            for (var i = 1; i < depth; i++) writer.WriteStartArray(i == depth - 1 ? 0 : 1);
+            for (var i = 1; i < depth; i++) writer.WriteEndArray();
+        }, extensionCount: 1);
+        var handler = new CwtTokenHandler();
+
+        // Act
+        var result = await handler.ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        Assert.Equal(CwtSecurityToken.DefaultMaximumDepth, handler.MaximumDepth);
+        Assert.Equal(expectedValid, result.IsValid);
+        if (!expectedValid)
+            Assert.IsType<SecurityTokenMalformedException>(result.Exception);
+        var shallow = new CwtTokenHandler { MaximumDepth = 2 };
+        Assert.Throws<SecurityTokenMalformedException>(() => shallow.ReadCwtToken(encoded));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new CwtTokenHandler { MaximumDepth = 0 });
+    }
+
+    [Theory]
+    [InlineData("9A7FFFFFFF")] // An array that declares 2^31 - 1 entries.
+    [InlineData("A3010203")]  // A map that declares 3 entries but contains fewer than 6 values.
+    [InlineData("81BA7FFFFFFF")] // A nested map that declares 2^31 - 1 entries.
+    [InlineData("9F01FF")]  // An indefinite-length array.
+    public void BoundedStructure_RejectsDeclaredLengthsLargerThanTheInput(string hex)
+    {
+        // Act / Assert
+        var exception = Record.Exception(() => CoseSign1Reader.RequireBoundedStructure(Convert.FromHexString(hex), 32));
+        Assert.True(exception is FormatException or CborContentException, exception?.ToString());
+    }
+
+    [Fact]
+    public async Task TokenSize_UsesTheJwtDefaultAndTheConfiguredLimit()
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateProfileToken(writeExtension: writer =>
+        {
+            writer.WriteInt32(-68002); writer.WriteStartArray(1000);
+            for (var i = 0; i < 1000; i++) writer.WriteByteString(new byte[16]);
+            writer.WriteEndArray();
+        }, extensionCount: 1);
+        var handler = new CwtTokenHandler();
+
+        // Act
+        var result = await handler.ValidateTokenAsync(encoded, issuer.Parameters);
+
+        // Assert
+        Assert.True(encoded.Length > 16_384);
+        Assert.Equal(TokenValidationParameters.DefaultMaximumTokenSizeInBytes, handler.MaximumTokenSizeInBytes);
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        var limited = new CwtTokenHandler { MaximumTokenSizeInBytes = encoded.Length - 1 };
+        Assert.Throws<SecurityTokenMalformedException>(() => limited.ReadCwtToken(encoded));
+    }
+
+    [Fact]
+    public async Task ProfileClaims_ProjectTokenIdentifierWellKnownIdFlagAndUuidAudienceArray()
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        issuer.Parameters.ValidAudience = "00112233-4455-6677-8899-aabbccddeeff";
+        var encoded = issuer.CreateProfileToken(writeExtension: writer =>
+        {
+            writer.WriteInt32(-68011); writer.WriteBoolean(true);
+        }, extensionCount: 1, binaryAudience: true, audienceArray: true);
+        var handler = new CwtTokenHandler();
+        var parsed = handler.ReadCwtToken(encoded);
+
+        // Act
+        var result = await handler.ValidateTokenAsync(parsed, issuer.Parameters);
+
+        // Assert
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.Equal(new[] { "00112233-4455-6677-8899-aabbccddeeff", "api://other" }, parsed.Audiences);
+        Assert.Equal("BQY", parsed.Id);
+        Assert.Equal("BQY", result.ClaimsIdentity.FindFirst("uti")!.Value);
+        Assert.Null(result.ClaimsIdentity.FindFirst("jti"));
+        var hasWids = result.ClaimsIdentity.FindFirst("haswids")!;
+        Assert.Equal("true", hasWids.Value);
+        Assert.Equal(ClaimValueTypes.Boolean, hasWids.ValueType);
+    }
+
+    [Fact]
+    public async Task ProfileExtensionMap_ProjectsNestedValuesAsJsonClaims()
+    {
+        // Arrange: the distributed-claims shape that Entra emits for group overage.
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateProfileToken(writeExtension: writer =>
+        {
+            writer.WriteInt32(-65550); writer.WriteStartMap(5);
+            writer.WriteTextString("_claim_names"); writer.WriteStartMap(1);
+            writer.WriteTextString("groups"); writer.WriteTextString("src1"); writer.WriteEndMap();
+            writer.WriteTextString("_claim_sources"); writer.WriteStartMap(1);
+            writer.WriteTextString("src1"); writer.WriteStartMap(1);
+            writer.WriteTextString("endpoint"); writer.WriteTextString("https://graph.example.test/getMemberObjects");
+            writer.WriteEndMap(); writer.WriteEndMap();
+            writer.WriteTextString("mixed"); writer.WriteStartArray(3);
+            writer.WriteTextString("a"); writer.WriteInt32(1); writer.WriteBoolean(false); writer.WriteEndArray();
+            writer.WriteTextString("ratio"); writer.WriteDouble(0.5);
+            writer.WriteTextString("empty"); writer.WriteNull();
+            writer.WriteEndMap();
+        }, extensionCount: 1);
+        var handler = new CwtTokenHandler();
+        var parsed = handler.ReadCwtToken(encoded);
+
+        // Act
+        var result = await handler.ValidateTokenAsync(parsed, issuer.Parameters);
+
+        // Assert
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.True(parsed.TryGetPayloadValue<JsonElement>("_claim_sources", out var sources));
+        Assert.Equal("https://graph.example.test/getMemberObjects",
+            sources.GetProperty("src1").GetProperty("endpoint").GetString());
+        var names = result.ClaimsIdentity.FindFirst("_claim_names")!;
+        Assert.Equal("JSON", names.ValueType);
+        Assert.Equal("{\"groups\":\"src1\"}", names.Value);
+        Assert.Equal(new[] { ("a", ClaimValueTypes.String), ("1", ClaimValueTypes.Integer64), ("false", ClaimValueTypes.Boolean) },
+            result.ClaimsIdentity.FindAll("mixed").Select(c => (c.Value, c.ValueType)));
+        Assert.Equal(("0.5", ClaimValueTypes.Double), result.ClaimsIdentity.FindAll("ratio").Select(c => (c.Value, c.ValueType)).Single());
+        Assert.Equal(("", "JSON_NULL"), result.ClaimsIdentity.FindAll("empty").Select(c => (c.Value, c.ValueType)).Single());
+    }
+
+    [Fact]
+    public void ProfileConfirmation_ReadsRfc8747IntegerKeyId()
+    {
+        // Arrange: Entra writes cnf as { 3: UTF-8 bytes of the key ID }.
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateProfileToken(writeExtension: writer =>
+        {
+            writer.WriteInt32(8); writer.WriteStartMap(1);
+            writer.WriteInt32(3); writer.WriteByteString(System.Text.Encoding.UTF8.GetBytes("pop-key-1"));
+            writer.WriteEndMap();
+        }, extensionCount: 1);
+
+        // Act
+        var parsed = new CwtTokenHandler().ReadCwtToken(encoded);
+
+        // Assert
+        Assert.True(parsed.TryGetPayloadValue<JsonElement>("cnf", out var confirmation));
+        Assert.Equal("pop-key-1", confirmation.GetProperty("kid").GetString());
+    }
+
+    [Fact]
+    public void ProfileConfirmation_RejectsIntegerAndTextKeyIdTogether()
+    {
+        // Arrange
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateProfileToken(writeExtension: writer =>
+        {
+            writer.WriteInt32(8); writer.WriteStartMap(2);
+            writer.WriteInt32(3); writer.WriteByteString(new byte[] { 0x61 });
+            writer.WriteTextString("kid"); writer.WriteTextString("b");
+            writer.WriteEndMap();
+        }, extensionCount: 1);
+
+        // Act / Assert
+        Assert.Throws<SecurityTokenMalformedException>(() => new CwtTokenHandler().ReadCwtToken(encoded));
+    }
+
+    [Theory]
+    [InlineData(-68012, "text", "cwt_claim_-68012", "new-claim")]
     [InlineData(-67000, "text", "cwt_claim_-67000", "new-claim")]
     [InlineData(-65551, "text", "cwt_claim_-65551", "new-claim")]
     [InlineData(-69000, "integer", "cwt_claim_-69000", "42")]
     [InlineData(10, "bytes", "cwt_claim_10", "AQID")]
-    [InlineData(-68011, "text-array", "cwt_claim_-68011", "a|b")]
-    [InlineData(-68011, "map", "cwt_claim_-68011", "oWFhAQ")]
+    [InlineData(-68012, "text-array", "cwt_claim_-68012", "a|b")]
+    [InlineData(-68012, "map", "cwt_claim_-68012", "oWFhAQ")]
     public async Task UnknownIntegerLabels_ValidateAndProjectSyntheticClaims(long label, string shape, string claimType, string expected)
     {
         // Arrange
@@ -333,10 +556,10 @@ public class CwtTokenHandlerTests
     }
 
     [Theory]
-    [InlineData("cwt_claim_-68011", false)]
-    [InlineData("CWT_CLAIM_-68011", false)]
+    [InlineData("cwt_claim_-68012", false)]
+    [InlineData("CWT_CLAIM_-68012", false)]
     [InlineData("cwt_claim_custom", false)]
-    [InlineData("cwt_claim_-68011", true)]
+    [InlineData("cwt_claim_-68012", true)]
     public async Task TopLevelTextName_CannotUseReservedUnknownLabelPrefix(string name, bool withMatchingLabel)
     {
         // Arrange
@@ -346,7 +569,7 @@ public class CwtTokenHandlerTests
             writer.WriteTextString(name); writer.WriteTextString("first");
             if (withMatchingLabel)
             {
-                writer.WriteInt32(-68011); writer.WriteTextString("second");
+                writer.WriteInt32(-68012); writer.WriteTextString("second");
             }
         }, extensionCount: withMatchingLabel ? 2 : 1);
 
@@ -366,7 +589,7 @@ public class CwtTokenHandlerTests
     [InlineData("uti")]
     [InlineData("cnf")]
     [InlineData("ext_map")]
-    [InlineData("CWT_CLAIM_-68011")]
+    [InlineData("CWT_CLAIM_-68012")]
     public async Task ProfileExtensionMap_CannotShadowRegisteredClaimsOrAliases(string name)
     {
         // Arrange
@@ -520,17 +743,15 @@ public class CwtTokenHandlerTests
         Assert.Equal(expected, Assert.IsType<string>(projected));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task BinaryExtensionClaims_RejectUnrelatedBytesAndUnsupportedAioTags(bool aioTag)
+    [Fact]
+    public async Task BinaryAio_RejectsUnsupportedTags()
     {
         // Arrange
         using var issuer = new MockIssuer();
         var encoded = issuer.CreateToken(writeExtension: writer =>
         {
-            writer.WriteTextString(aioTag ? "aio" : "other");
-            if (aioTag) writer.WriteTag((CborTag)22);
+            writer.WriteTextString("aio");
+            writer.WriteTag((CborTag)22);
             writer.WriteByteString(new byte[] { 1, 2, 3 });
         }, extensionCount: 1);
 
@@ -590,11 +811,12 @@ public class CwtTokenHandlerTests
     }
 
     [Theory]
-    [InlineData("nested")]
-    [InlineData("null")]
-    [InlineData("array")]
-    [InlineData("map")]
-    public async Task ExtensionClaims_RejectUnsupportedShapesAndBounds(string scenario)
+    [InlineData("nested", "{}", "JSON")]
+    [InlineData("null", "", "JSON_NULL")]
+    [InlineData("bytes", "AQID", "http://www.w3.org/2001/XMLSchema#string")]
+    [InlineData("array", "65", "")]
+    [InlineData("map", "58", "")]
+    public async Task ExtensionClaims_ProjectJsonShapesWithoutFixedBounds(string scenario, string expected, string valueType)
     {
         // Arrange
         using var issuer = new MockIssuer();
@@ -612,6 +834,7 @@ public class CwtTokenHandlerTests
             writer.WriteTextString("extension");
             if (scenario == "nested") { writer.WriteStartMap(0); writer.WriteEndMap(); }
             else if (scenario == "null") writer.WriteNull();
+            else if (scenario == "bytes") writer.WriteByteString(new byte[] { 1, 2, 3 });
             else
             {
                 writer.WriteStartArray(65);
@@ -624,8 +847,16 @@ public class CwtTokenHandlerTests
         var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
 
         // Assert
-        Assert.False(result.IsValid);
-        Assert.Null(result.ClaimsIdentity);
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        if (scenario == "array")
+            Assert.Equal(65, result.ClaimsIdentity.FindAll("extension").Count());
+        else if (scenario == "map")
+            Assert.Equal(58, result.ClaimsIdentity.Claims.Count(c => c.Type.StartsWith("extension", StringComparison.Ordinal)));
+        else
+        {
+            var claim = Assert.Single(result.ClaimsIdentity.FindAll("extension"));
+            Assert.Equal((expected, valueType), (claim.Value, claim.ValueType));
+        }
     }
 
     [Theory]
@@ -1137,7 +1368,7 @@ public class CwtTokenHandlerTests
             "truncated" => Base64UrlEncoder.Encode(Base64UrlEncoder.DecodeBytes(encoded)[..^1]),
             "trailing" => Base64UrlEncoder.Encode(Base64UrlEncoder.DecodeBytes(encoded).Concat(new byte[] { 0 }).ToArray()),
             "padded" => encoded + "=",
-            "oversized" => new string('A', CwtSecurityToken.MaximumEncodedLength + 1),
+            "oversized" => new string('A', TokenValidationParameters.DefaultMaximumTokenSizeInBytes + 1),
             _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
         var handler = new CwtTokenHandler();
@@ -1406,7 +1637,8 @@ public class CwtTokenHandlerTests
         }
 
         public string CreateProfileToken(Action<CborWriter>? writeExtension = null, int extensionCount = 0,
-            Action<CborWriter>? writeHeaders = null, bool binaryAudience = false, bool textTokenId = false, bool expired = false)
+            Action<CborWriter>? writeHeaders = null, bool binaryAudience = false, bool textTokenId = false, bool expired = false,
+            bool audienceArray = false)
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var payload = new CborWriter(CborConformanceMode.Lax);
@@ -1414,8 +1646,13 @@ public class CwtTokenHandlerTests
             payload.WriteInt32(1); payload.WriteTextString("https://issuer.example.test");
             payload.WriteInt32(2); payload.WriteTextString("alice");
             payload.WriteInt32(3);
+            if (audienceArray) payload.WriteStartArray(2);
             if (binaryAudience) payload.WriteByteString(Convert.FromHexString("00112233445566778899AABBCCDDEEFF"));
             else payload.WriteTextString("api://resource");
+            if (audienceArray)
+            {
+                payload.WriteTextString("api://other"); payload.WriteEndArray();
+            }
             payload.WriteInt32(4); payload.WriteInt64(now + (expired ? -3600 : 3600));
             payload.WriteInt32(5); payload.WriteInt64(now - 7200);
             payload.WriteInt32(6); payload.WriteInt64(now - 7200);

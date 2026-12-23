@@ -36,13 +36,9 @@ internal static class CoseSign1Reader
         internal string KeyId { get; }
     }
 
+    // The caller applies the size limit (TokenHandler.MaximumTokenSizeInBytes) before it calls this method.
     internal static Envelope Read(string encodedToken)
     {
-        if (encodedToken.Length > CwtSecurityToken.MaximumEncodedLength)
-        {
-            throw new FormatException("CWT exceeds the experimental size limit.");
-        }
-
         var bytes = DecodeCanonicalBase64Url(encodedToken);
         var reader = new CborReader(bytes, CborConformanceMode.Strict);
         var tag = reader.ReadTag();
@@ -216,8 +212,6 @@ internal static class CoseSign1Reader
         _ => throw new FormatException("Unsupported COSE algorithm."),
     };
 
-    private const int MaximumKeyIdLength = 128;
-
     private static (string Algorithm, int CoseAlgorithm, string KeyId) ReadProtectedHeaders(ReadOnlyMemory<byte> bytes)
     {
         var reader = new CborReader(bytes, CborConformanceMode.Strict);
@@ -251,8 +245,8 @@ internal static class CoseSign1Reader
                     break;
                 case 4:
                     var kid = reader.ReadByteString();
-                    if (kid.Length is 0 or > MaximumKeyIdLength)
-                        throw new FormatException($"The protected kid must contain 1 to {MaximumKeyIdLength} bytes.");
+                    if (kid.Length == 0)
+                        throw new FormatException("The protected kid must not be empty.");
                     keyId = Base64UrlEncoder.Encode(kid);
                     break;
                 case 16 when reader.ReadInt32() == 61:
@@ -268,6 +262,64 @@ internal static class CoseSign1Reader
             throw new FormatException("Protected alg and kid are required.");
         return (algorithm, coseAlgorithm, keyId);
     }
+
+    // One iterative pass before the claims are converted: it limits the nesting depth and rejects an array or map
+    // that declares more entries than the remaining input can hold, so later reads never allocate for such a count.
+    // Each array entry needs at least one byte and each map entry at least two.
+    internal static void RequireBoundedStructure(ReadOnlyMemory<byte> data, int maximumDepth)
+    {
+        var reader = new CborReader(data, CborConformanceMode.Strict);
+        var depth = 0;
+        var started = false;
+        while (!started || depth > 0)
+        {
+            var state = reader.PeekState();
+            if (state == CborReaderState.Tag)
+            {
+                reader.ReadTag();
+                continue;
+            }
+
+            started = true;
+            switch (state)
+            {
+                case CborReaderState.StartArray:
+                    var entries = reader.ReadStartArray()
+                        ?? throw new FormatException("Indefinite-length CBOR arrays are not supported.");
+                    if (entries > reader.BytesRemaining)
+                        throw new FormatException("A CBOR array declares more entries than the remaining input.");
+                    Enter(ref depth, maximumDepth);
+                    break;
+                case CborReaderState.StartMap:
+                    var pairs = reader.ReadStartMap()
+                        ?? throw new FormatException("Indefinite-length CBOR maps are not supported.");
+                    if (2L * pairs > reader.BytesRemaining)
+                        throw new FormatException("A CBOR map declares more entries than the remaining input.");
+                    Enter(ref depth, maximumDepth);
+                    break;
+                case CborReaderState.EndArray:
+                    reader.ReadEndArray();
+                    depth--;
+                    break;
+                case CborReaderState.EndMap:
+                    reader.ReadEndMap();
+                    depth--;
+                    break;
+                default:
+                    reader.SkipValue();
+                    break;
+            }
+        }
+
+        RequireEnd(reader);
+
+        static void Enter(ref int depth, int maximumDepth)
+        {
+            if (++depth > maximumDepth)
+                throw new FormatException($"CBOR nesting exceeds the maximum depth of {maximumDepth}.");
+        }
+    }
+
     internal static void RequireEnd(CborReader reader)
     {
         if (reader.BytesRemaining != 0)

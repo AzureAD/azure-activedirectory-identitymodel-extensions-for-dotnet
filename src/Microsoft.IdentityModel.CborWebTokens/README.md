@@ -20,13 +20,13 @@ The reader additionally recognizes the proposed Microsoft private-use labels:
 |---|---|
 | -65537 through -65550 | `ver`, `azp`, `azpacr`, `oid`, `tid`, `aio`, `name`, `preferred_username`, `email`, `acr`, `auth_time`, `xms_mfa_auth_time`, `xms_cc`, `ext_map` |
 | -65555 | `signin_state` |
-| -68000 through -68010 | `rh`, `roles`, `groups`, `wids`, `hasgroups`, `idtyp`, `amr`, `acrs`, `ipaddr`, `xms_tcdt`, `xms_idrel` |
+| -68000 through -68011 | `rh`, `roles`, `groups`, `wids`, `hasgroups`, `idtyp`, `amr`, `acrs`, `ipaddr`, `xms_tcdt`, `xms_idrel`, `haswids` |
 
 These are experimental issuer-contract mappings, not IANA registrations or a
 stable Microsoft protocol commitment. Following the label set's forward-compatibility
 rule, an unknown integer label, including an unassigned
 or tombstoned label, does not fail validation. It projects as `cwt_claim_<label>`
-(for example `cwt_claim_-68011`): text, integers and booleans keep their value, text
+(for example `cwt_claim_-68012`): text, integers and booleans keep their value, text
 arrays become one claim per entry, byte strings become base64url, and other values
 become their encoded CBOR as base64url. The `cwt_claim_` prefix is reserved for this
 projection: top-level text names and `ext_map` names that use it (any case) are rejected.
@@ -38,16 +38,22 @@ The profile requires protected alg and byte-string kid,
 embedded claims, empty unprotected headers/external AAD, integer dates and a limited
 claim set. The optional protected `typ` header (label 16) must be integer 61;
 unknown/critical headers, duplicate headers, and missing alg/kid are rejected.
-Maps contain at most 64 claims after extension expansion, with names of 1-128 characters.
-Extension claims retain text names and support text, signed 64-bit integers,
-booleans and text arrays of at most 64 entries. Booleans remain native CBOR values
-and project to authenticated claims with `ClaimValueTypes.Boolean`.
-`ext_map` is a bounded text-keyed map whose entries are flattened into ordinary
-extension claims. It cannot shadow registered names or their aliases, even with
+Maps and arrays must have a definite length. Before the claims are converted, one pass over the payload
+rejects nesting deeper than `CwtTokenHandler.MaximumDepth` (default 32; the claims map is depth 1) and any
+array or map that declares more entries than the remaining input can hold, so no allocation follows such a count.
+There are no fixed limits on the number of claims, array entries or name length. The size of the token
+is limited by `TokenHandler.MaximumTokenSizeInBytes`, which has the JWT default
+(`TokenValidationParameters.DefaultMaximumTokenSizeInBytes`) and counts base64url characters.
+Extension claims retain text names. Text, signed 64-bit integers, booleans, finite floats and text arrays
+keep their native type. Booleans project to authenticated claims with `ClaimValueTypes.Boolean`.
+Other values (nested maps with text keys, mixed arrays, null and byte strings) project to a `JsonElement`,
+with bytes as base64url. As for nested JSON in a JWT, an array gives one claim for each entry, a map gives
+one claim of type `JSON`, and null gives an empty claim of type `JSON_NULL`. Tags, undefined, NaN and infinite
+values, and maps with non-text keys are rejected.
+`ext_map` is a text-keyed map whose entries are flattened into ordinary extension claims,
+for example `_claim_names` and `_claim_sources` for group overage. It cannot shadow registered names or their aliases, even with
 different casing. Collisions with top-level extension names are also rejected.
-Nested extension values, nulls and floating-point values are unsupported.
-Audience arrays retain their eight-entry limit; other supported arrays allow up to
-64 entries. An optional outer tag 61 is accepted.
+An optional outer tag 61 is accepted.
 
 ## Algorithms
 
@@ -78,7 +84,7 @@ Each COSE algorithm label maps to the IdentityModel algorithm with the same mean
 
 ## Signing keys
 
-The protected kid is a byte string of 1 to 128 bytes. The handler compares its base64url encoding with
+The protected kid is a non-empty byte string. The handler compares its base64url encoding with
 `SecurityKey.KeyId`. This agrees with Entra: the JWKS `kid` is the base64url of the certificate thumbprint,
 and the COSE kid contains the raw thumbprint bytes. RFC 9052 does not define a JWK-to-COSE kid mapping.
 
@@ -145,22 +151,23 @@ The Entra validators in `Microsoft.IdentityModel.Validators` support CWT: `AadIs
 and `EnableAadSigningKeyIssuerValidation` read the tenant from `tid` (label -65541, text or UUID bytes),
 then from `tenantid`, then from the issuer, as for JWT.
 
-For compatibility with the proposed issuer encoding, `aud`, `azp`, `oid`, and `tid` also accept
+For compatibility with the proposed issuer encoding, `aud` (a single value or each array entry), `azp`, `oid`, and `tid` also accept
 exactly 16 UUID bytes in network order and project to lowercase dashed UUID text.
 `groups` and `wids` arrays accept a mixture of these UUID bytes and text.
-`groups` contains at most 200 entries, the same limit that Entra applies to the JWT `groups`
-claim before it uses a group overage claim. `wids` contains at most 64 entries.
 `ipaddr` accepts text or 4/16 address bytes. Numeric-string claims `azpacr`,
 `auth_time`, `xms_mfa_auth_time`, `xms_tcdt`, and `xms_idrel` accept text or
-integers, preserving signed/unsigned integer types.
-Byte-string `cti` projects to base64url `jti`; the issuer's text fallback is
-preserved verbatim as `jti`. `Id` exposes that same value. Unlike an issuer-specific decoder,
-this keeps the existing `jti` projection rather than renaming it to `uti`.
+integers, preserving signed/unsigned integer types. `hasgroups` and `haswids` are booleans.
+`cti` projects to `uti`, the name that Entra uses for the token identifier in a JWT:
+a byte string becomes base64url, and the issuer's text fallback is kept verbatim. `Id` returns that value.
+Top-level text `jti` and `uti` are rejected, so they cannot replace `cti`.
 Binary `aud` and text `cti` are issuer-compatibility extensions, not the IANA
 registered value types.
 
-`cnf` supports inspection of text or a bounded map of text names to text/byte-string
-values. Map values project to a `JsonElement`, with bytes represented as base64url.
+`cnf` supports inspection of text or a map. Integer keys follow RFC 8747: label 3 projects as `kid`;
+a UTF-8 byte string becomes text, other bytes become base64url. Other integer labels project as the
+decimal label. Text keys keep text values, and byte strings become base64url. Other values become nested
+JSON, as for extension claims. Two keys with the same projected name (for example label 3 and text `kid`) are rejected.
+The map projects to a `JsonElement`.
 Validation rejects every token containing `cnf`: accepting a confirmation claim
 does not validate possession of its key. A separate proof-of-possession integration
 is required before these tokens can authenticate.

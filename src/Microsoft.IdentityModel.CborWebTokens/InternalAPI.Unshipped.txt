@@ -2,7 +2,7 @@
 Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimTypeMapping
 const Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimTypeMapping.UnknownClaimPrefix = "cwt_claim_" -> string!
 Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.GetClaims(string! issuer) -> System.Collections.Generic.IEnumerable<System.Security.Claims.Claim!>!
-static Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.Read(string! encodedToken) -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken!
+static Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.Read(string! encodedToken, int maximumDepth = 32) -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken!
 static Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimTypeMapping.GetClaimName(long label, out bool isKnown) -> string!
 static Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimTypeMapping.IsProtectedExtensionClaimName(string! name) -> bool
 Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.TelemetryClient -> Microsoft.IdentityModel.Telemetry.ITelemetryClient!
@@ -26,6 +26,7 @@ Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Envelope.KeyI
 static Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Read(string! encodedToken) -> Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Envelope!
 static Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.CreateSignatureInput(System.ReadOnlySpan<byte> protectedHeaders, System.ReadOnlySpan<byte> payload) -> byte[]!
 static Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.RequireEnd(System.Formats.Cbor.CborReader! reader) -> void
+static Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.RequireBoundedStructure(System.ReadOnlyMemory<byte> data, int maximumDepth) -> void
 const Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.MinimumRsaKeySizeInBits = 2048 -> int
 Microsoft.IdentityModel.CborWebTokens.Experimental.MicrosoftCwtClaimsProfile
 static Microsoft.IdentityModel.CborWebTokens.Experimental.MicrosoftCwtClaimsProfile.ReadSecondarySignatureProof(System.ReadOnlyMemory<byte> protectedHeaders, System.ReadOnlyMemory<byte> payload) -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof!
@@ -66,7 +67,7 @@ Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.TryGetPayloa
 Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler
 Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.CwtTokenHandler() -> void
 Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.ReadCwtToken(string! token) -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken!
-const Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.MaximumEncodedLength = 16384 -> int
+const Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.DefaultMaximumDepth = 32 -> int
 override Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.Id.get -> string!
 override Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.Issuer.get -> string!
 override Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecurityKey.get -> Microsoft.IdentityModel.Tokens.SecurityKey!
@@ -99,3 +100,5 @@ Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.NameClaim
 Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.RoleClaimType.get -> string!
 Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy.RoleClaimType.set -> void
 Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.ValidateTokenAsync(string! token, Microsoft.IdentityModel.CborWebTokens.Experimental.CwtValidationPolicy! policy) -> System.Threading.Tasks.Task<Microsoft.IdentityModel.Tokens.TokenValidationResult!>!
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.MaximumDepth.get -> int
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.MaximumDepth.set -> void

@@ -50,6 +50,7 @@ internal static class CwtClaimTypeMapping
         [(int)MicrosoftClaimKey.IpAddress] = "ipaddr",
         [(int)MicrosoftClaimKey.TenantCreationTime] = "xms_tcdt",
         [(int)MicrosoftClaimKey.IdentityRelationship] = "xms_idrel",
+        [(int)MicrosoftClaimKey.HasWellKnownIds] = "haswids",
     };
 
     private static readonly HashSet<string> ProtectedExtensionClaimNames = CreateProtectedExtensionClaimNames();
@@ -74,7 +75,7 @@ internal static class CwtClaimTypeMapping
     {
         var names = new HashSet<string>(IanaClaimNamesByLabel.Values, StringComparer.OrdinalIgnoreCase);
         names.UnionWith(MicrosoftClaimNamesByLabel.Values);
-        names.UnionWith(new[] { "jti", "uti", "scope", "appid", "appidacr", "xms_mfa_time", "xms_kw", "haswids" });
+        names.UnionWith(new[] { "jti", "uti", "scope", "appid", "appidacr", "xms_mfa_time", "xms_kw" });
         // Secondary-signature metadata is valid only as top-level claims.
         names.UnionWith(new[] { "xms_alg2", "xms_kid2", "xms_sig2" });
         return names;
@@ -109,5 +110,6 @@ internal static class CwtClaimTypeMapping
         IpAddress = -68008,
         TenantCreationTime = -68009,
         IdentityRelationship = -68010,
+        HasWellKnownIds = -68011,
     }
 }

@@ -22,7 +22,7 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
         NotBefore = 5,
         /// <summary>Issued-at time (iat).</summary>
         IssuedAt = 6,
-        /// <summary>CWT identifier (cti), projected as jti; text is accepted for issuer compatibility.</summary>
+        /// <summary>CWT identifier (cti), projected as uti; text is accepted for issuer compatibility.</summary>
         CwtId = 7,
         /// <summary>Confirmation (cnf), readable but requiring separate proof-of-possession validation.</summary>
         Confirmation = 8,
