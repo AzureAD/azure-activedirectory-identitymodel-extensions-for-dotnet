@@ -172,9 +172,8 @@ public class CwtTokenHandlerTests
 
     [Theory]
     [InlineData("missing-alg")]
-    [InlineData("missing-kid")]
-    [InlineData("wrong-typ")]
-    [InlineData("text-typ")]
+    [InlineData("empty-typ")]
+    [InlineData("out-of-range-typ")]
     [InlineData("duplicate-typ")]
     [InlineData("duplicate-kid")]
     [InlineData("critical-header")]
@@ -193,20 +192,17 @@ public class CwtTokenHandlerTests
                 writer.WriteEndMap();
                 return;
             }
-            writer.WriteStartMap(mutation is "missing-alg" or "missing-kid" ? 2 : 3);
+            writer.WriteStartMap(mutation == "missing-alg" ? 2 : 3);
             if (mutation != "missing-alg")
             {
                 writer.WriteInt32(1); writer.WriteInt32(-7);
             }
-            if (mutation != "missing-kid")
-            {
-                writer.WriteInt32(4);
-                writer.WriteByteString(MockIssuer.KeyIdBytes);
-            }
+            writer.WriteInt32(4);
+            writer.WriteByteString(MockIssuer.KeyIdBytes);
             writer.WriteInt32(mutation switch { "duplicate-kid" => 4, "critical-header" => 2, _ => 16 });
-            if (mutation == "text-typ") writer.WriteTextString("application/cwt");
+            if (mutation == "empty-typ") writer.WriteTextString(string.Empty);
             else if (mutation == "duplicate-kid") writer.WriteByteString(new byte[] { 5 });
-            else writer.WriteInt32(mutation == "wrong-typ" ? 62 : 61);
+            else writer.WriteInt32(mutation == "out-of-range-typ" ? 65536 : 61);
             writer.WriteEndMap();
         });
 
@@ -802,7 +798,7 @@ public class CwtTokenHandlerTests
         var encoded = issuer.CreateProfileToken(writeExtension: writer =>
         {
             writer.WriteInt32(-68002); writer.WriteStartArray(200);
-            for (var i = 0; i < 200; i++) writer.WriteByteString(Guid.NewGuid().ToByteArray(bigEndian: true));
+            for (var i = 0; i < 200; i++) writer.WriteByteString(Convert.FromHexString(Guid.NewGuid().ToString("N")));
             writer.WriteEndArray();
         }, extensionCount: 1);
 
@@ -1013,8 +1009,7 @@ public class CwtTokenHandlerTests
     [InlineData("audience", typeof(SecurityTokenInvalidAudienceException))]
     [InlineData("expired", typeof(SecurityTokenExpiredException))]
     [InlineData("algorithm", typeof(SecurityTokenInvalidSignatureException))]
-    [InlineData("disabled-lifetime", typeof(SecurityTokenValidationException))]
-    [InlineData("transform-hook", typeof(SecurityTokenValidationException))]
+    [InlineData("transform-hook", typeof(SecurityTokenMalformedException))]
     [InlineData("audience-trailing-slash", typeof(SecurityTokenInvalidAudienceException))]
     [InlineData("audience-case", typeof(SecurityTokenInvalidAudienceException))]
     [InlineData("replay-cache-with-skew", typeof(SecurityTokenValidationException))]
@@ -1034,8 +1029,7 @@ public class CwtTokenHandlerTests
             case "audience": issuer.Parameters.ValidAudience = "api://other"; break;
             case "kid": issuer.Parameters.TryAllIssuerSigningKeys = false; break;
             case "algorithm": issuer.Parameters.ValidAlgorithms = new[] { SecurityAlgorithms.RsaSha256 }; break;
-            case "disabled-lifetime": issuer.Parameters.ValidateLifetime = false; break;
-            case "transform-hook": issuer.Parameters.TransformBeforeSignatureValidation = (token, _) => token; break;
+            case "transform-hook": issuer.Parameters.TransformBeforeSignatureValidation = (_, _) => null!; break;
             case "audience-trailing-slash":
                 issuer.Parameters.ValidAudience = "api://resource/";
                 issuer.Parameters.IgnoreTrailingSlashWhenValidatingAudience = false;
@@ -1436,7 +1430,6 @@ public class CwtTokenHandlerTests
     [InlineData("key-type")]
     [InlineData("algorithm")]
     [InlineData("weak-key")]
-    [InlineData("duplicate-kid")]
     public async Task Ps256Cwt_WithMismatchedKeyOrPolicy_NeverReturnsAnIdentity(string mutation)
     {
         // Arrange
@@ -1451,8 +1444,6 @@ public class CwtTokenHandlerTests
         {
             mutation == "algorithm" ? SecurityAlgorithms.RsaSha256 : SecurityAlgorithms.RsaSsaPssSha256,
         };
-        if (mutation == "duplicate-kid")
-            issuer.Parameters.IssuerSigningKeys = new[] { new RsaSecurityKey(otherKey) { KeyId = MockIssuer.KeyIdText } };
         var encoded = issuer.CreateToken(rsa: signingKey);
         if (mutation == "signature")
         {

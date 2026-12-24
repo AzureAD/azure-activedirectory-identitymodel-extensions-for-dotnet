@@ -2,8 +2,14 @@
 // Licensed under the MIT License.
 
 using System;
-using System.Buffers;
+#if NET9_0_OR_GREATER
 using System.Buffers.Text;
+#endif
+#if NET6_0_OR_GREATER
+using JsonBuffer = System.Buffers.ArrayBufferWriter<byte>;
+#else
+using JsonBuffer = System.IO.MemoryStream;
+#endif
 using System.Collections.Generic;
 using System.Formats.Cbor;
 using System.Net;
@@ -44,23 +50,23 @@ internal static class MicrosoftCwtClaimsProfile
         if (signatureStart == 0 && !claims.ContainsKey(SecondaryAlgorithmName)
             && !claims.ContainsKey(SecondaryKeyIdName) && !claims.ContainsKey(SecondarySignatureName))
             return CwtSecurityToken.SecondarySignatureProof.Absent;
-        if (signatureStart == 0 || claims.GetValueOrDefault(SecondaryAlgorithmName) is not string { Length: > 0 } algorithm
-            || claims.GetValueOrDefault(SecondaryKeyIdName) is not string { Length: > 0 } keyId)
+        if (signatureStart == 0 || !claims.TryGetValue(SecondaryAlgorithmName, out var alg) || alg is not string { Length: > 0 } algorithm
+            || !claims.TryGetValue(SecondaryKeyIdName, out var kid) || kid is not string { Length: > 0 } keyId)
             return CwtSecurityToken.SecondarySignatureProof.Invalid(
                 "Secondary claims must be non-empty xms_alg2 and xms_kid2 text and a non-empty xms_sig2 byte string.");
 
         var reader = new CborReader(payload, CborConformanceMode.Strict);
         var count = reader.ReadStartMap()!.Value;
         var headerLength = payload.Length - reader.BytesRemaining;
-        if (!payload.Span[..headerLength].SequenceEqual(EncodeMapHeader(count)))
+        if (!payload.Span.Slice(0, headerLength).SequenceEqual(EncodeMapHeader(count)))
             return CwtSecurityToken.SecondarySignatureProof.Invalid("The payload map header must use the shortest encoding.");
 
-        var signatureReader = new CborReader(payload[signatureStart..], CborConformanceMode.Strict, allowMultipleRootLevelValues: true);
+        var signatureReader = new CborReader(payload.Slice(signatureStart), CborConformanceMode.Strict, allowMultipleRootLevelValues: true);
         signatureReader.SkipValue();
         var signature = signatureReader.ReadByteString();
         if (signature.Length == 0)
             return CwtSecurityToken.SecondarySignatureProof.Invalid("The secondary signature must not be empty.");
-        var entries = payload.Span[headerLength..signatureStart];
+        var entries = payload.Span.Slice(headerLength, signatureStart - headerLength);
         return new CwtSecurityToken.SecondarySignatureProof(algorithm, keyId, signature,
             CoseSign1Reader.CreateSignatureInput(protectedHeaders.Span, EncodeMapHeader(count - 1), entries));
     }
@@ -79,6 +85,9 @@ internal static class MicrosoftCwtClaimsProfile
         => ReadClaims(payload, out _);
 
     internal static Dictionary<string, object> ReadClaims(ReadOnlyMemory<byte> payload, out int signatureStart)
+        => ReadClaims(payload, out signatureStart, null);
+
+    internal static Dictionary<string, object> ReadClaims(ReadOnlyMemory<byte> payload, out int signatureStart, CwtClaimMapper? mapper)
     {
         var reader = new CborReader(payload, CborConformanceMode.Strict);
         var count = reader.ReadStartMap()
@@ -90,7 +99,26 @@ internal static class MicrosoftCwtClaimsProfile
         for (var i = 0; i < count; i++)
         {
             var entryStart = payload.Length - reader.BytesRemaining;
-            var name = ReadClaimName(reader, out var isUnknownLabel);
+            var name = ReadClaimName(reader, mapper is null, out var isUnknownLabel, out var label);
+            if (isUnknownLabel && mapper is not null)
+            {
+                var encoded = reader.ReadEncodedValue();
+                var valueReader = new CborReader(encoded, CborConformanceMode.Strict);
+                var mapped = mapper(label, valueReader);
+                if (mapped is null)
+                    AddClaim(claims, name, ReadUnknownLabelClaim(new CborReader(encoded, CborConformanceMode.Strict)));
+                else
+                {
+                    CoseSign1Reader.RequireEnd(valueReader);
+                    foreach (var claim in mapped)
+                    {
+                        if (CwtClaimTypeMapping.IsReservedMappingTarget(claim.Key))
+                            throw new FormatException("Mapped claim names must not be empty or reserved.");
+                        AddClaim(claims, claim.Key, CopyMappedValue(claim.Value));
+                    }
+                }
+                continue;
+            }
             // cti projects as uti, the name that Entra uses for the token identifier in JWT.
             var normalizedName = name switch { "cti" => "uti", "scope" => "scp", _ => name };
             if (name == "ext_map")
@@ -135,8 +163,7 @@ internal static class MicrosoftCwtClaimsProfile
                     => Base64UrlEncoder.Encode(reader.ReadByteString()),
                 _ => ReadExtensionClaim(reader),
             };
-            if (!claims.TryAdd(normalizedName, value))
-                throw new FormatException("Duplicate normalized claim name.");
+            AddClaim(claims, normalizedName, value);
         }
 
         reader.ReadEndMap();
@@ -144,9 +171,28 @@ internal static class MicrosoftCwtClaimsProfile
         return claims;
     }
 
-    private static string ReadClaimName(CborReader reader, out bool isUnknownLabel)
+    private static object CopyMappedValue(object value)
+    {
+        if (value is string[] values)
+        {
+            if (Array.IndexOf(values, null) >= 0)
+                throw new FormatException("Mapped claim arrays cannot contain null.");
+            return values.Clone();
+        }
+        return value switch
+        {
+            int number => (long)number,
+            string or long or ulong or bool => value,
+            double number when !double.IsNaN(number) && !double.IsInfinity(number) => number,
+            JsonElement json when json.ValueKind != JsonValueKind.Undefined => json.Clone(),
+            _ => throw new FormatException("Unsupported mapped claim value."),
+        };
+    }
+
+    private static string ReadClaimName(CborReader reader, bool includeMicrosoftLabels, out bool isUnknownLabel, out long label)
     {
         isUnknownLabel = false;
+        label = 0;
         if (reader.PeekState() == CborReaderState.TextString)
         {
             var text = reader.ReadTextString();
@@ -155,7 +201,8 @@ internal static class MicrosoftCwtClaimsProfile
                 throw new FormatException("Text claim names must not use the reserved unknown-label prefix.");
             return text;
         }
-        var name = CwtClaimTypeMapping.GetClaimName(reader.ReadInt64(), out var isKnown);
+        label = reader.ReadInt64();
+        var name = CwtClaimTypeMapping.GetClaimName(label, out var isKnown, includeMicrosoftLabels);
         isUnknownLabel = !isKnown;
         return name;
     }
@@ -180,7 +227,23 @@ internal static class MicrosoftCwtClaimsProfile
         var encoded = reader.ReadEncodedValue();
         if (isArray && TryReadTextArray(encoded) is { } values)
             return values;
+#if NET9_0_OR_GREATER
         return Base64Url.EncodeToString(encoded.Span);
+#else
+        return Base64UrlEncoder.Encode(encoded.ToArray());
+#endif
+    }
+
+    private static void AddClaim(Dictionary<string, object> claims, string name, object value)
+    {
+#if NET6_0_OR_GREATER
+        if (!claims.TryAdd(name, value))
+            throw new FormatException("Duplicate normalized claim name.");
+#else
+        if (claims.ContainsKey(name))
+            throw new FormatException("Duplicate normalized claim name.");
+        claims.Add(name, value);
+#endif
     }
 
     private static void ReadExtensionMap(CborReader reader, Dictionary<string, object> claims)
@@ -193,8 +256,7 @@ internal static class MicrosoftCwtClaimsProfile
             if (name.Length == 0 || CwtClaimTypeMapping.IsProtectedExtensionClaimName(name))
                 throw new FormatException("Extension names must not be empty and must not shadow registered claims.");
             var value = ReadExtensionClaim(reader);
-            if (!claims.TryAdd(name, value))
-                throw new FormatException("Duplicate normalized claim name.");
+            AddClaim(claims, name, value);
         }
         reader.ReadEndMap();
     }
@@ -211,7 +273,14 @@ internal static class MicrosoftCwtClaimsProfile
         Span<byte> bytes = stackalloc byte[16];
         if (reader.PeekState() != CborReaderState.ByteString || !reader.TryReadByteString(bytes, out var written) || written != 16)
             throw new FormatException("Binary UUID claims must contain exactly 16 network-order bytes.");
+#if NET8_0_OR_GREATER
         return new Guid(bytes, bigEndian: true);
+#else
+        bytes.Slice(0, 4).Reverse();
+        bytes.Slice(4, 2).Reverse();
+        bytes.Slice(6, 2).Reverse();
+        return new Guid(bytes.ToArray());
+#endif
     }
 
     private static string ReadIpAddress(CborReader reader)
@@ -253,7 +322,7 @@ internal static class MicrosoftCwtClaimsProfile
         if (count is null or 0)
             throw new FormatException("Expected a definite, non-empty confirmation map.");
         var names = new HashSet<string>(StringComparer.Ordinal);
-        var buffer = new ArrayBufferWriter<byte>();
+        var buffer = new JsonBuffer();
         using (var jsonWriter = new Utf8JsonWriter(buffer))
         {
             jsonWriter.WriteStartObject();
@@ -297,8 +366,7 @@ internal static class MicrosoftCwtClaimsProfile
             jsonWriter.WriteEndObject();
         }
 
-        using var document = JsonDocument.Parse(buffer.WrittenMemory);
-        return document.RootElement.Clone();
+        return ParseJson(buffer);
     }
 
     private static string ReadConfirmationKeyId(CborReader reader)
@@ -383,17 +451,27 @@ internal static class MicrosoftCwtClaimsProfile
     private static double ReadFiniteDouble(CborReader reader)
     {
         var value = reader.ReadDouble();
-        if (!double.IsFinite(value))
+        if (double.IsInfinity(value) || double.IsNaN(value))
             throw new FormatException("Claim values must not be NaN or infinite.");
         return value;
     }
 
     private static JsonElement ReadJsonElement(CborReader reader)
     {
-        var buffer = new ArrayBufferWriter<byte>();
+        var buffer = new JsonBuffer();
         using (var writer = new Utf8JsonWriter(buffer))
             WriteJsonValue(reader, writer);
+        return ParseJson(buffer);
+    }
+
+    private static JsonElement ParseJson(JsonBuffer buffer)
+    {
+#if NET6_0_OR_GREATER
         using var document = JsonDocument.Parse(buffer.WrittenMemory);
+#else
+        using var document = JsonDocument.Parse(buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
+        buffer.Dispose();
+#endif
         return document.RootElement.Clone();
     }
 

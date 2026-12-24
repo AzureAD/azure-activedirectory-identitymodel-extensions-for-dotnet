@@ -3,9 +3,15 @@
 
 using System;
 using System.Collections.Generic;
+using System.Formats.Cbor;
 using System.Globalization;
 
 namespace Microsoft.IdentityModel.CborWebTokens.Experimental;
+
+/// <summary>Maps a nonstandard integer label using a reader scoped to its single, unvalidated CBOR value.</summary>
+/// <remarks>Return null for the default cwt_claim_ projection, or consume the value and return
+/// zero or more named values. A string array produces one claim per element.</remarks>
+internal delegate IReadOnlyDictionary<string, object>? CwtClaimMapper(long label, CborReader value);
 
 internal static class CwtClaimTypeMapping
 {
@@ -53,6 +59,10 @@ internal static class CwtClaimTypeMapping
         [(int)MicrosoftClaimKey.HasWellKnownIds] = "haswids",
     };
 
+    private static readonly HashSet<string> ReservedMappingTargets = new(IanaClaimNamesByLabel.Values, StringComparer.OrdinalIgnoreCase)
+    {
+        "jti", "uti", "scope", "ext_map", "xms_alg2", "xms_kid2", "xms_sig2",
+    };
     private static readonly HashSet<string> ProtectedExtensionClaimNames = CreateProtectedExtensionClaimNames();
 
     internal const string UnknownClaimPrefix = "cwt_claim_";
@@ -60,24 +70,29 @@ internal static class CwtClaimTypeMapping
     // Forward compatibility: an unrecognized label must not fail validation, so it is
     // projected under a synthetic name. A label marked critical is rejected by the protected header check.
     internal static string GetClaimName(long label, out bool isKnown)
+        => GetClaimName(label, out isKnown, includeMicrosoftLabels: true);
+
+    internal static string GetClaimName(long label, out bool isKnown, bool includeMicrosoftLabels)
     {
         string? name = null;
         isKnown = label is >= int.MinValue and <= int.MaxValue
             && (IanaClaimNamesByLabel.TryGetValue((int)label, out name)
-                || MicrosoftClaimNamesByLabel.TryGetValue((int)label, out name));
+                || (includeMicrosoftLabels && MicrosoftClaimNamesByLabel.TryGetValue((int)label, out name)));
         return isKnown ? name! : UnknownClaimPrefix + label.ToString(CultureInfo.InvariantCulture);
     }
+
+    internal static bool IsReservedMappingTarget(string name) =>
+        string.IsNullOrWhiteSpace(name) || name.StartsWith(UnknownClaimPrefix, StringComparison.OrdinalIgnoreCase)
+        || ReservedMappingTargets.Contains(name);
 
     internal static bool IsProtectedExtensionClaimName(string name) =>
         ProtectedExtensionClaimNames.Contains(name) || name.StartsWith(UnknownClaimPrefix, StringComparison.OrdinalIgnoreCase);
 
     private static HashSet<string> CreateProtectedExtensionClaimNames()
     {
-        var names = new HashSet<string>(IanaClaimNamesByLabel.Values, StringComparer.OrdinalIgnoreCase);
+        var names = new HashSet<string>(ReservedMappingTargets, StringComparer.OrdinalIgnoreCase);
         names.UnionWith(MicrosoftClaimNamesByLabel.Values);
-        names.UnionWith(new[] { "jti", "uti", "scope", "appid", "appidacr", "xms_mfa_time", "xms_kw" });
-        // Secondary-signature metadata is valid only as top-level claims.
-        names.UnionWith(new[] { "xms_alg2", "xms_kid2", "xms_sig2" });
+        names.UnionWith(new[] { "appid", "appidacr", "xms_mfa_time", "xms_kw" });
         return names;
     }
 

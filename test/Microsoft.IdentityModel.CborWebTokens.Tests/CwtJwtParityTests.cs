@@ -759,7 +759,7 @@ public class CwtJwtParityTests
                     // Groups use the binary form: 16-byte UUIDs in network order.
                     payload.WriteInt32(-68002); payload.WriteStartArray(claims.Groups.Length);
                     foreach (var group in claims.Groups)
-                        payload.WriteByteString(Guid.Parse(group).ToByteArray(bigEndian: true));
+                        payload.WriteByteString(Convert.FromHexString(Guid.Parse(group).ToString("N")));
                     payload.WriteEndArray();
                 }
                 if (secondary is not null)

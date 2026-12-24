@@ -124,7 +124,11 @@ public class CwtSignatureValidationTests
     {
         // Arrange
         using var issuer = TestIssuer.CreateRsaWithCertificate(KeyId1);
+#if NET9_0_OR_GREATER
         using var certificate = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(issuer.Jwk.X5c[0]));
+#else
+        using var certificate = new X509Certificate2(Convert.FromBase64String(issuer.Jwk.X5c[0]));
+#endif
         var certificateKey = new X509SecurityKey(certificate, KeyId1);
         var parameters = Parameters(issuer.PublicKey);
         parameters.IssuerSigningKeys = new[] { certificateKey };
@@ -160,22 +164,30 @@ public class CwtSignatureValidationTests
         Assert.IsType<SecurityTokenInvalidAlgorithmException>(failures[1].InnerException);
     }
 
-    [Fact]
-    public async Task TwoDistinctKeysWithTheSameKeyId_AreRejectedAsAmbiguous()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TwoDistinctKeysWithTheSameKeyId_SelectTheVerifyingKey(bool correctFirst)
     {
         // Arrange
         using var issuer = TestIssuer.Create(SecurityAlgorithms.EcdsaSha256, KeyId1);
         using var other = TestIssuer.Create(SecurityAlgorithms.EcdsaSha256, KeyId1);
-        var parameters = Parameters(other.PublicKey);
-        parameters.IssuerSigningKeys = new[] { issuer.PublicKey };
+        var parameters = Parameters(correctFirst ? issuer.PublicKey : other.PublicKey);
+        parameters.IssuerSigningKeys = new[] { correctFirst ? other.PublicKey : issuer.PublicKey };
+        parameters.TryAllIssuerSigningKeys = false;
 
         // Act
         var result = await Validate(issuer.CreateCwt(TokenClaims.Default), parameters);
 
         // Assert
-        Assert.False(result.IsValid);
-        Assert.IsType<SecurityTokenSignatureKeyNotFoundException>(result.Exception);
-        Assert.Contains("ambiguous", result.Exception.Message);
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.Same(issuer.PublicKey, result.SecurityToken.SigningKey);
+
+        using var third = TestIssuer.Create(SecurityAlgorithms.EcdsaSha256, KeyId1);
+        var failed = await Validate(third.CreateCwt(TokenClaims.Default), parameters);
+        Assert.False(failed.IsValid);
+        var error = Assert.IsType<SecurityTokenInvalidSignatureException>(failed.Exception);
+        Assert.Equal(2, Assert.IsType<AggregateException>(error.InnerException).InnerExceptions.Count);
     }
 
     [Theory]

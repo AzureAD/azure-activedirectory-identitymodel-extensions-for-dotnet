@@ -1,6 +1,6 @@
 # Experimental CWT validation
 
-This .NET 10-only experiment reads canonical base64url COSE_Sign1 CWTs and returns
+This experiment targets the standard Wilson frameworks. It reads canonical base64url COSE_Sign1 CWTs and returns
 the existing IdentityModel `TokenValidationResult`/claims model. It is not complete
 RFC 8392 support, a production issuer adapter, or a token issuer.
 
@@ -34,10 +34,30 @@ Labels outside the signed 64-bit range are rejected.
 `CwtClaimTypeMapping` keeps the IANA and proposed Microsoft lookups separate from
 the token reader, with named Microsoft labels and shared extension-name protection.
 
-The profile requires protected alg and byte-string kid,
-embedded claims, empty unprotected headers/external AAD, integer dates and a limited
-claim set. The optional protected `typ` header (label 16) must be integer 61;
-unknown/critical headers, duplicate headers, and missing alg/kid are rejected.
+By default, the reader applies the Microsoft mappings above. For another issuer,
+set `CwtTokenHandler.ClaimMapper` before reading tokens. The mapper replaces the Microsoft
+integer-label table, not the supported IANA labels or text names. It receives the original
+integer label and a `CborReader` limited to that one unvalidated value. For example:
+
+```csharp
+handler.ClaimMapper = (label, value) => label == -68001
+    ? new Dictionary<string, object> { ["level"] = value.ReadInt64() }
+    : null;
+```
+
+Return `null` to use `cwt_claim_<label>`. Otherwise consume the value and return a
+dictionary of claim names and values. A string array produces multiple claims.
+Duplicate names and attempts to replace registered validation or secondary proof
+claims are rejected. Select the mapper from trusted configuration, not unverified claims.
+Parsed tokens, including callback results, must use the validating handler's mapper.
+Parsing is not authentication. Mapping does not change the bytes used for verification.
+
+The profile requires protected alg, embedded claims, empty external AAD, integer dates and a limited
+claim set. The optional protected `typ` header (label 16) accepts nonempty text or an unsigned
+16-bit content format. For `ValidTypes`, `TypeValidator` and `TokenValidationResult.TokenType`,
+61 maps to `application/cwt`, other numbers to decimal strings, and text stays unchanged.
+The type validator can override the result. Unsupported headers,
+duplicate headers, and missing alg are rejected.
 Maps and arrays must have a definite length. Before the claims are converted, one pass over the payload
 rejects nesting deeper than `CwtTokenHandler.MaximumDepth` (default 32; the claims map is depth 1) and any
 array or map that declares more entries than the remaining input can hold, so no allocation follows such a count.
@@ -84,14 +104,18 @@ Each COSE algorithm label maps to the IdentityModel algorithm with the same mean
 
 ## Signing keys
 
-The protected kid is a non-empty byte string. The handler compares its base64url encoding with
+The optional kid is a non-empty byte string in either the protected or unprotected map,
+never both. No other unprotected header is accepted. It is only a hint, not proof of identity.
+The handler compares its base64url encoding with
 `SecurityKey.KeyId`. This agrees with Entra: the JWKS `kid` is the base64url of the certificate thumbprint,
 and the COSE kid contains the raw thumbprint bytes. RFC 9052 does not define a JWK-to-COSE kid mapping.
 
 The handler gets keys in the same sequence as `JsonWebTokenHandler`. When a resolver is set,
 it uses `IssuerSigningKeyResolverUsingConfiguration` or `IssuerSigningKeyResolver`. Otherwise it finds the
 kid first in the configuration `SigningKeys`, then in `IssuerSigningKey` and `IssuerSigningKeys`.
-When `TryAllIssuerSigningKeys` is true and no key has the kid, it tries the other keys, as JWT does.
+When kid is absent, resolvers receive an empty key ID. When `TryAllIssuerSigningKeys` is true
+and kid is absent or unmatched, the handler tries the configured keys. Without a resolved
+key or fallback, validation fails. The signature must still verify.
 `ECDsaSecurityKey`, `RsaSecurityKey`, `X509SecurityKey` (RSA, EC or ML-DSA), `JsonWebKey` and
 `MlDsaSecurityKey` are supported.
 
@@ -100,9 +124,8 @@ These rules are different from JWT:
 - Two keys with the same kid and the same JWK thumbprint are one key. This occurs when `JsonWebKeySet`
   makes an `X509SecurityKey` and an `RsaSecurityKey` from one JWK with `x5c`. The handler selects the
   `X509SecurityKey`, which keeps the certificate for key-issuer checks.
-- Two different keys with the same kid make the key ambiguous. Validation fails with
-  `SecurityTokenSignatureKeyNotFoundException`. JWT uses the first match. RFC 9052 §3.1 says that kid
-  values are not unique. This handler does not try each key, because the kid must identify one key.
+- A kid need not be unique (RFC 9052 §3.1). The handler tries distinct matching keys
+  in order, metadata before static keys, and retains the key that verifies the signature.
 - The key must agree with the COSE key constraint in the table. A different key gives
   `SecurityTokenInvalidSignatureException` with an inner `SecurityTokenInvalidAlgorithmException`.
 
@@ -189,17 +212,16 @@ To rotate a key, supply a new key object. Do not replace the key material of an 
 the handler remembers the curve of each `ECDsa` object, and the signature-provider
 cache is keyed on a thumbprint computed on first use. Encrypted/MACed CWTs and token creation are unsupported.
 
-The handler rejects these `TokenValidationParameters` settings, rather than skip them:
+Shared validators honor their flags and custom callbacks. Disabling signing-key validation
+does not disable signature verification. `RequireSignedTokens=false` does not add an unsigned
+wire format. `ValidateActor` remains unsupported.
 
-| Setting | Reason |
-|---|---|
-| `SignatureValidator`, `SignatureValidatorUsingConfiguration` | They validate a JWS string. Use key resolution and the algorithm policy. |
-| `TokenReader` | The handler reads only the COSE_Sign1 profile. |
-| `TransformBeforeSignatureValidation` | The signature covers the original COSE bytes. |
-| `TypeValidator`, `ValidTypes` | CWT has no JOSE `typ` header. |
-| `ValidateActor` | CWT actor tokens are not supported. |
-| `ValidateSignatureLast` | The handler always validates the signature first. |
-| `ValidateIssuer`, `ValidateAudience`, `ValidateLifetime`, `ValidateIssuerSigningKey`, `RequireAudience`, `RequireExpirationTime`, `RequireSignedTokens` set to false | The experimental profile requires these checks. |
+`TokenReader` applies only to string input. It and `TransformBeforeSignatureValidation` must
+return a CWT. Built-in verification covers the resulting token's original bytes and honors
+`ValidateSignatureLast`. For opaque keys, the configured provider must enforce key constraints.
+`SignatureValidatorUsingConfiguration` takes precedence over `SignatureValidator`. These
+delegates replace built-in signature verification and must return the same encoded CWT
+they verified. Replay registration follows all required proofs.
 
 `CwtValidationPolicy` uses exact, case-sensitive audience matching. `TokenValidationParameters`
 honors the same case and trailing-slash options as JWT. For exact matching, set both

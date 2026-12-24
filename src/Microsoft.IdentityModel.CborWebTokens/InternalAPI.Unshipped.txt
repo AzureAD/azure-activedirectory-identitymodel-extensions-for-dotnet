@@ -1,4 +1,19 @@
 #nullable enable
+Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Envelope.Envelope(System.ReadOnlyMemory<byte> protectedHeaders, System.ReadOnlyMemory<byte> payload, System.ReadOnlyMemory<byte> signature, string! algorithm, int coseAlgorithm, string! keyId, object? type, bool hasProtectedKeyId) -> void
+Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Envelope.HasProtectedKeyId.get -> bool
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.HasProtectedKeyId.get -> bool
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.ClaimMapper.get -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimMapper?
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimMapper
+virtual Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimMapper.Invoke(long label, System.Formats.Cbor.CborReader! value) -> System.Collections.Generic.IReadOnlyDictionary<string!, object!>?
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.ClaimMapper.get -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimMapper?
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtTokenHandler.ClaimMapper.set -> void
+static Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.Read(string! encodedToken, int maximumDepth, Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimMapper? mapper) -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken!
+static Microsoft.IdentityModel.CborWebTokens.Experimental.MicrosoftCwtClaimsProfile.ReadClaims(System.ReadOnlyMemory<byte> payload, out int signatureStart, Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimMapper? mapper) -> System.Collections.Generic.Dictionary<string!, object!>!
+static Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimTypeMapping.GetClaimName(long label, out bool isKnown, bool includeMicrosoftLabels) -> string!
+static Microsoft.IdentityModel.CborWebTokens.Experimental.CwtClaimTypeMapping.IsReservedMappingTarget(string! name) -> bool
+Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.Envelope.Type.get -> object?
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.RawType.get -> object?
+Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.Typ.get -> string?
 Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.GetClaims(string! issuer, System.Security.Claims.ClaimsIdentity? subject) -> System.Collections.Generic.IEnumerable<System.Security.Claims.Claim!>!
 static Microsoft.IdentityModel.CborWebTokens.Experimental.MicrosoftCwtClaimsProfile.CreateSecondaryProof(System.ReadOnlyMemory<byte> protectedHeaders, System.ReadOnlyMemory<byte> payload, System.Collections.Generic.Dictionary<string!, object!>! claims, int signatureStart) -> Microsoft.IdentityModel.CborWebTokens.Experimental.CwtSecurityToken.SecondarySignatureProof!
 static Microsoft.IdentityModel.CborWebTokens.Experimental.CoseSign1Reader.CreateSignatureInput(System.ReadOnlySpan<byte> protectedHeaders, System.ReadOnlySpan<byte> prefix, System.ReadOnlySpan<byte> payload) -> byte[]!

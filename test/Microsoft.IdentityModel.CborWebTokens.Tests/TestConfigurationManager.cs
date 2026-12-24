@@ -16,9 +16,9 @@ internal sealed class TestConfigurationManager : BaseConfigurationManager
 
     public TestConfigurationManager(BaseConfiguration configuration) => _configuration = configuration;
 
-    public BaseConfiguration? Refreshed { get; init; }
+    public BaseConfiguration? Refreshed { get; set; }
 
-    public Exception? Failure { get; init; }
+    public Exception? Failure { get; set; }
 
     public int GetCount { get; private set; }
 

@@ -31,6 +31,8 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
             Algorithm = envelope.Algorithm;
             CoseAlgorithm = envelope.CoseAlgorithm;
             KeyId = envelope.KeyId;
+            HasProtectedKeyId = envelope.HasProtectedKeyId;
+            RawType = envelope.Type;
         }
 
         /// <summary>Gets the original base64url transport string.</summary>
@@ -43,7 +45,14 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
         internal ReadOnlyMemory<byte> Payload { get; }
         internal ReadOnlyMemory<byte> Signature { get; }
         internal int CoseAlgorithm { get; }
-        internal int PayloadDepth { get; private init; }
+        internal int PayloadDepth { get; private set; }
+        internal object? RawType { get; }
+        internal string? Typ => RawType switch
+        {
+            (ushort)61 => "application/cwt",
+            ushort format => format.ToString(CultureInfo.InvariantCulture),
+            _ => (string?)RawType,
+        };
 
         IEnumerable<string> ITokenPayloadReader.PayloadClaimNames => _claims.Keys;
 
@@ -89,8 +98,10 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
 
         internal IEnumerable<Claim> GetClaims(string issuer, ClaimsIdentity? subject)
         {
-            foreach (var (name, value) in _claims)
+            foreach (var entry in _claims)
             {
+                var name = entry.Key;
+                var value = entry.Value;
                 if (value is Guid[] ids)
                 {
                     foreach (var id in ids)
@@ -193,12 +204,14 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
             return false;
         }
 
-        /// <summary>Gets the protected byte-string kid, encoded as base64url, for matching with the key ID of a configured or metadata key.</summary>
+        /// <summary>Gets the base64url key selection hint, or an empty string when kid is absent.</summary>
         /// <remarks>Entra publishes the base64url of the certificate thumbprint as the JWKS kid and puts the raw thumbprint bytes in the COSE kid.</remarks>
         public string KeyId { get; }
+        internal bool HasProtectedKeyId { get; }
+        internal CwtClaimMapper? ClaimMapper { get; private set; }
 
         private SecondarySignatureProof? _secondaryProof;
-        private int SecondarySignatureStart { get; init; }
+        private int SecondarySignatureStart { get; set; }
 
         // Returns copies of the secondary signing input (Sig_structure without xms_sig2) and signature.
         internal bool TryGetSecondarySignature(out ReadOnlyMemory<byte> signingInput, out ReadOnlyMemory<byte> signature)
@@ -261,11 +274,19 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
         }
 
         internal static CwtSecurityToken Read(string encodedToken, int maximumDepth = DefaultMaximumDepth)
+            => Read(encodedToken, maximumDepth, null);
+
+        internal static CwtSecurityToken Read(string encodedToken, int maximumDepth, CwtClaimMapper? mapper)
         {
             var envelope = CoseSign1Reader.Read(encodedToken);
             var depth = CoseSign1Reader.MeasureDepth(envelope.Payload, maximumDepth);
-            var claims = MicrosoftCwtClaimsProfile.ReadClaims(envelope.Payload, out var signatureStart);
-            return new CwtSecurityToken(encodedToken, envelope, claims) { PayloadDepth = depth, SecondarySignatureStart = signatureStart };
+            var claims = MicrosoftCwtClaimsProfile.ReadClaims(envelope.Payload, out var signatureStart, mapper);
+            return new CwtSecurityToken(encodedToken, envelope, claims)
+            {
+                PayloadDepth = depth,
+                SecondarySignatureStart = signatureStart,
+                ClaimMapper = mapper,
+            };
         }
 
         private string GetString(string name) => _claims.TryGetValue(name, out var value) ? (string)value : string.Empty;

@@ -2,9 +2,11 @@
 // Licensed under the MIT License.
 
 using System;
-using System.Buffers;
 using System.Buffers.Binary;
+#if NET9_0_OR_GREATER
+using System.Buffers;
 using System.Buffers.Text;
+#endif
 using System.Formats.Cbor;
 using Microsoft.IdentityModel.Tokens;
 
@@ -18,7 +20,15 @@ internal static class CoseSign1Reader
     {
         internal Envelope(ReadOnlyMemory<byte> protectedHeaders, ReadOnlyMemory<byte> payload, ReadOnlyMemory<byte> signature,
             string algorithm, int coseAlgorithm, string keyId)
+            : this(protectedHeaders, payload, signature, algorithm, coseAlgorithm, keyId, null, keyId.Length != 0)
         {
+        }
+
+        internal Envelope(ReadOnlyMemory<byte> protectedHeaders, ReadOnlyMemory<byte> payload, ReadOnlyMemory<byte> signature,
+            string algorithm, int coseAlgorithm, string keyId, object? type, bool hasProtectedKeyId)
+        {
+            HasProtectedKeyId = hasProtectedKeyId;
+            Type = type;
             ProtectedHeaders = protectedHeaders;
             Payload = payload;
             Signature = signature;
@@ -34,6 +44,8 @@ internal static class CoseSign1Reader
         internal string Algorithm { get; }
         internal int CoseAlgorithm { get; }
         internal string KeyId { get; }
+        internal bool HasProtectedKeyId { get; }
+        internal object? Type { get; }
     }
 
     // The caller applies the size limit (TokenHandler.MaximumTokenSizeInBytes) before it calls this method.
@@ -57,16 +69,20 @@ internal static class CoseSign1Reader
             throw new FormatException("Expected tagged COSE_Sign1 with four elements.");
         }
 
-        var protectedHeaders = ReadByteStringContent(reader);
-        var (algorithm, coseAlgorithm, keyId) = ReadProtectedHeaders(protectedHeaders);
-        if (reader.ReadStartMap() != 0)
+        var protectedHeaders = reader.ReadDefiniteLengthByteString();
+        var (algorithm, coseAlgorithm, keyId, type) = ReadProtectedHeaders(protectedHeaders);
+        var hasProtectedKeyId = keyId.Length != 0;
+        var unprotectedCount = reader.ReadStartMap();
+        if (unprotectedCount != 0)
         {
-            throw new FormatException("Unprotected headers are outside the experimental profile.");
+            if (unprotectedCount != 1 || reader.ReadInt32() != 4 || hasProtectedKeyId)
+                throw new FormatException("Only a kid not already present in protected headers is allowed.");
+            keyId = ReadKeyId(reader);
         }
 
         reader.ReadEndMap();
-        var payload = ReadByteStringContent(reader);
-        var signature = ReadByteStringContent(reader);
+        var payload = reader.ReadDefiniteLengthByteString();
+        var signature = reader.ReadDefiniteLengthByteString();
         if (!IsValidSignatureLength(algorithm, signature.Length))
         {
             throw new FormatException("Signature length does not match the supported CWT signing profile.");
@@ -74,7 +90,7 @@ internal static class CoseSign1Reader
 
         reader.ReadEndArray();
         RequireEnd(reader);
-        return new Envelope(protectedHeaders, payload, signature, algorithm, coseAlgorithm, keyId);
+        return new Envelope(protectedHeaders, payload, signature, algorithm, coseAlgorithm, keyId, type, hasProtectedKeyId);
     }
 
     // Accepts only the unpadded base64url form that re-encodes to the same text.
@@ -84,6 +100,7 @@ internal static class CoseSign1Reader
         if (remainder == 1)
             throw new FormatException("Expected canonical base64url transport encoding.");
 
+#if NET9_0_OR_GREATER
         var bytes = new byte[encodedToken.Length / 4 * 3 + (remainder == 0 ? 0 : remainder - 1)];
         if (Base64Url.DecodeFromChars(encodedToken, bytes, out _, out var written) != OperationStatus.Done || written != bytes.Length)
             throw new FormatException("Expected canonical base64url transport encoding.");
@@ -100,27 +117,14 @@ internal static class CoseSign1Reader
             ArrayPool<char>.Shared.Return(chars);
         }
 
+#else
+        var bytes = Base64UrlEncoder.DecodeBytes(encodedToken);
+        if (!string.Equals(Base64UrlEncoder.Encode(bytes), encodedToken, StringComparison.Ordinal))
+            throw new FormatException("Expected canonical base64url transport encoding.");
+#endif
         return bytes;
     }
 
-    // Returns the content of a definite-length byte string without a copy.
-    private static ReadOnlyMemory<byte> ReadByteStringContent(CborReader reader)
-    {
-        if (reader.PeekState() != CborReaderState.ByteString)
-            throw new FormatException("Expected a COSE byte string.");
-
-        var encoded = reader.ReadEncodedValue();
-        var headerLength = (encoded.Span[0] & 0x1F) switch
-        {
-            < 24 => 1,
-            24 => 2,
-            25 => 3,
-            26 => 5,
-            27 => 9,
-            _ => throw new FormatException("Expected a definite-length COSE byte string."),
-        };
-        return encoded[headerLength..];
-    }
     internal static byte[] CreateSignatureInput(ReadOnlySpan<byte> protectedHeaders, ReadOnlySpan<byte> payload)
         => CreateSignatureInput(protectedHeaders, default, payload);
 
@@ -165,22 +169,21 @@ internal static class CoseSign1Reader
                 break;
             case 3:
                 destination[0] = 0x59;
-                BinaryPrimitives.WriteUInt16BigEndian(destination[1..], (ushort)length);
+                BinaryPrimitives.WriteUInt16BigEndian(destination.Slice(1), (ushort)length);
                 break;
             default:
                 destination[0] = 0x5A;
-                BinaryPrimitives.WriteUInt32BigEndian(destination[1..], (uint)length);
+                BinaryPrimitives.WriteUInt32BigEndian(destination.Slice(1), (uint)length);
                 break;
         }
 
-        prefix.CopyTo(destination[headerLength..]);
-        value.CopyTo(destination[(headerLength + prefix.Length)..]);
+        prefix.CopyTo(destination.Slice(headerLength));
+        value.CopyTo(destination.Slice(headerLength + prefix.Length));
         return headerLength + length;
     }
 
     // RSA signatures have the modulus length; the handler compares it with the key size.
     internal const int MinimumRsaKeySizeInBits = 2048;
-    private const int MaximumRsaKeySizeInBits = 8192;
 
     private static bool IsValidSignatureLength(string algorithm, int length) => algorithm switch
     {
@@ -189,7 +192,7 @@ internal static class CoseSign1Reader
         SecurityAlgorithms.EcdsaSha512 => length == 132,
         SecurityAlgorithms.RsaSha256 or SecurityAlgorithms.RsaSha384 or SecurityAlgorithms.RsaSha512
             or SecurityAlgorithms.RsaSsaPssSha256 or SecurityAlgorithms.RsaSsaPssSha384 or SecurityAlgorithms.RsaSsaPssSha512
-            => length is >= MinimumRsaKeySizeInBits / 8 and <= MaximumRsaKeySizeInBits / 8,
+            => length >= MinimumRsaKeySizeInBits / 8,
         SecurityAlgorithms.MlDsa44 => length == 2420,
         SecurityAlgorithms.MlDsa65 => length == 3309,
         SecurityAlgorithms.MlDsa87 => length == 4627,
@@ -217,19 +220,20 @@ internal static class CoseSign1Reader
         _ => throw new FormatException("Unsupported COSE algorithm."),
     };
 
-    private static (string Algorithm, int CoseAlgorithm, string KeyId) ReadProtectedHeaders(ReadOnlyMemory<byte> bytes)
+    private static (string Algorithm, int CoseAlgorithm, string KeyId, object? Type) ReadProtectedHeaders(ReadOnlyMemory<byte> bytes)
     {
         var reader = new CborReader(bytes, CborConformanceMode.Strict);
         var count = reader.ReadStartMap();
-        if (count is not (2 or 3))
+        if (count is not (1 or 2 or 3))
         {
-            throw new FormatException("Expected protected alg, kid and optional CWT typ.");
+            throw new FormatException("Expected protected alg and optional kid and typ.");
         }
 
         var labels = 0;
         string algorithm = string.Empty;
         int coseAlgorithm = 0;
         string keyId = string.Empty;
+        object? type = null;
         for (var i = 0; i < count; i++)
         {
             var label = reader.ReadInt32();
@@ -249,12 +253,17 @@ internal static class CoseSign1Reader
                     algorithm = MapCoseAlgorithm(coseAlgorithm);
                     break;
                 case 4:
-                    var kid = reader.ReadByteString();
-                    if (kid.Length == 0)
-                        throw new FormatException("The protected kid must not be empty.");
-                    keyId = Base64UrlEncoder.Encode(kid);
+                    keyId = ReadKeyId(reader);
                     break;
-                case 16 when reader.ReadInt32() == 61:
+                case 16:
+                    type = reader.PeekState() switch
+                    {
+                        CborReaderState.UnsignedInteger => checked((ushort)reader.ReadUInt32()),
+                        CborReaderState.TextString => reader.ReadTextString(),
+                        _ => throw new FormatException("Expected a COSE media type or content format."),
+                    };
+                    if (type is string text && string.IsNullOrWhiteSpace(text))
+                        throw new FormatException("The protected typ must not be empty.");
                     break;
                 default:
                     throw new FormatException("Unsupported COSE algorithm or header.");
@@ -263,9 +272,17 @@ internal static class CoseSign1Reader
 
         reader.ReadEndMap();
         RequireEnd(reader);
-        if ((labels & 3) != 3)
-            throw new FormatException("Protected alg and kid are required.");
-        return (algorithm, coseAlgorithm, keyId);
+        if ((labels & 1) == 0)
+            throw new FormatException("Protected alg is required.");
+        return (algorithm, coseAlgorithm, keyId, type);
+    }
+
+    private static string ReadKeyId(CborReader reader)
+    {
+        var kid = reader.ReadDefiniteLengthByteString();
+        if (kid.IsEmpty)
+            throw new FormatException("The kid must not be empty.");
+        return Base64UrlEncoder.Encode(kid.ToArray());
     }
 
     // One iterative pass before the claims are converted: it limits the nesting depth and rejects an array or map
