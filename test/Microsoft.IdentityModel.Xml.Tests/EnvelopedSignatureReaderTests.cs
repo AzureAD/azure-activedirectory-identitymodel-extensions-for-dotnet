@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
 using Microsoft.IdentityModel.TestUtils;
@@ -161,6 +162,67 @@ namespace Microsoft.IdentityModel.Tokens.Xml.Tests
                     }
                 };
             }
+        }
+
+        [Theory]
+        [InlineData("x", "xmlns:x='urn:x'", "xmlns:s='urn:s'", "xmlns:s='urn:s' xmlns:x='urn:x'")]
+        [InlineData("s x y", "xmlns:s='urn:s' xmlns:y='urn:y' xmlns:x='urn:x'", "", "xmlns:s='urn:s' xmlns:x='urn:x' xmlns:y='urn:y'")]
+        [InlineData("#default", "xmlns='urn:default'", "xmlns:s='urn:s'", "xmlns='urn:default' xmlns:s='urn:s'")]
+        [InlineData("x", "xmlns:x='urn:x'", "xmlns:s='urn:s' xmlns:x='urn:x'", "xmlns:s='urn:s' xmlns:x='urn:x'")]
+        [InlineData("x", "xmlns:x='urn:x'", "xmlns:s='urn:s' xmlns:x='urn:other'", "xmlns:s='urn:s' xmlns:x='urn:other'")]
+        [InlineData(" x  x xml xmlns undeclared ", "xmlns:x='urn:x'", "xmlns:s='urn:s'", "xmlns:s='urn:s' xmlns:x='urn:x'")]
+        [InlineData("undeclared", "xmlns:x='urn:x'", "xmlns:s='urn:s'", "xmlns:s='urn:s'")]
+        [InlineData(null, "xmlns:x='urn:x'", "xmlns:s='urn:s'", "xmlns:s='urn:s'")]
+        public void InclusiveNamespacesDeclaredOnAncestor(string prefixList, string ancestorNamespaces, string signedNamespaces, string canonicalNamespaces)
+        {
+            string xml = CreateXmlWithInclusiveNamespaces(prefixList, ancestorNamespaces, signedNamespaces, canonicalNamespaces);
+
+            ReadSignedChild(XmlReader.Create(new StringReader(xml))).SignedInfo.Verify(CryptoProviderFactory.Default);
+            ReadSignedChild(XmlUtilities.CreateDictionaryReader(xml)).SignedInfo.Verify(CryptoProviderFactory.Default);
+
+            var document = new XmlDocument { XmlResolver = null };
+            document.LoadXml(xml);
+            ReadSignedChild(new XmlNodeReader(document.GetElementsByTagName("s:signed")[0])).SignedInfo.Verify(CryptoProviderFactory.Default);
+        }
+
+        [Fact]
+        public void InclusiveNamespacesChangedOnAncestor()
+        {
+            string xml = CreateXmlWithInclusiveNamespaces("x", "xmlns:x='urn:changed'", "xmlns:s='urn:s'", "xmlns:s='urn:s' xmlns:x='urn:x'");
+            SignedInfo signedInfo = ReadSignedChild(XmlReader.Create(new StringReader(xml))).SignedInfo;
+
+            var exception = Assert.Throws<XmlValidationException>(() => signedInfo.Verify(CryptoProviderFactory.Default));
+            Assert.Contains("IDX30201:", exception.Message);
+        }
+
+        private static string CreateXmlWithInclusiveNamespaces(string prefixList, string ancestorNamespaces, string signedNamespaces, string canonicalNamespaces)
+        {
+            const string content = "<s:value>x:type</s:value>";
+            string canonicalXml = $"<s:signed {canonicalNamespaces.Replace('\'', '"')}>{content}</s:signed>";
+            string digest;
+            using (var sha256 = SHA256.Create())
+                digest = Convert.ToBase64String(sha256.ComputeHash(Encoding.UTF8.GetBytes(canonicalXml)));
+
+            string inclusiveNamespaces = prefixList == null ? string.Empty : $"<InclusiveNamespaces xmlns='{SecurityAlgorithms.ExclusiveC14n}' PrefixList='{prefixList}'/>";
+            string signature =
+                $"<Signature xmlns='http://www.w3.org/2000/09/xmldsig#'><SignedInfo><CanonicalizationMethod Algorithm='{SecurityAlgorithms.ExclusiveC14n}'/>" +
+                $"<SignatureMethod Algorithm='{SecurityAlgorithms.RsaSha256Signature}'/><Reference URI='#id'><Transforms>" +
+                $"<Transform Algorithm='{SecurityAlgorithms.EnvelopedSignature}'/><Transform Algorithm='{SecurityAlgorithms.ExclusiveC14n}'>{inclusiveNamespaces}</Transform>" +
+                $"</Transforms><DigestMethod Algorithm='{SecurityAlgorithms.Sha256Digest}'/><DigestValue>{digest}</DigestValue></Reference></SignedInfo>" +
+                "<SignatureValue>AAAA</SignatureValue></Signature>";
+
+            // the sibling has other namespaces in scope, they must not be used for the signed element.
+            return $"<p:root xmlns:p='urn:p' {ancestorNamespaces}><p:parent><s:signed {signedNamespaces}>{signature}{content}</s:signed>" +
+                "<p:sibling xmlns='urn:sibling' xmlns:s='urn:sibling' xmlns:x='urn:sibling'>text</p:sibling></p:parent></p:root>";
+        }
+
+        private static Signature ReadSignedChild(XmlReader reader)
+        {
+            Assert.True(reader.ReadToFollowing("s:signed"));
+            var envelopedReader = new EnvelopedSignatureReader(reader);
+            while (envelopedReader.Read()) ;
+
+            return envelopedReader.Signature;
         }
 
         [Theory, MemberData(nameof(ReadXmlElementsTheoryData), DisableDiscoveryEnumeration = true)]
