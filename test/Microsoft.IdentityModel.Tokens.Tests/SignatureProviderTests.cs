@@ -25,6 +25,33 @@ namespace Microsoft.IdentityModel.Tokens.Tests
     /// </summary>
     public class SignatureProviderTests
     {
+#if NET472 || NET
+        [Theory]
+        [InlineData(ALG.EcdsaSha256)]
+        [InlineData(ALG.EcdsaSha256Signature)]
+        public void CertificateBackedEcdsa_SignsAndVerifiesWithPublicCertificate(string algorithm)
+        {
+            // Arrange
+            var certificate = KEY.DefaultCert_256ECDSA;
+            using var publicCertificate = CertificateHelper.LoadX509Certificate(Convert.ToBase64String(certificate.RawData));
+            var signingKey = new X509SecurityKey(certificate);
+            var verifyingKey = new X509SecurityKey(publicCertificate);
+            using var signer = new AsymmetricSignatureProvider(signingKey, algorithm, true);
+            using var verifier = new AsymmetricSignatureProvider(verifyingKey, algorithm);
+            byte[] data = Encoding.UTF8.GetBytes("certificate-backed ECDSA");
+
+            // Act
+            byte[] signature = signer.Sign(data);
+
+            // Assert
+            Assert.True(verifier.Verify(data, signature));
+            data[0] ^= 1;
+            Assert.False(verifier.Verify(data, signature));
+            Assert.False(signingKey.CryptoProviderFactory.IsSupportedAlgorithm(ALG.RsaSha256, signingKey));
+            Assert.Throws<InvalidOperationException>(() => new AsymmetricSignatureProvider(verifyingKey, algorithm, true));
+        }
+#endif
+
         [Theory, MemberData(nameof(SignatureProviderConstructorParamsTheoryData), DisableDiscoveryEnumeration = true)]
         public void CryptoProviderFactoryConstructorParams(CryptoProviderFactoryTheoryData theoryData)
         {

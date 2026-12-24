@@ -515,6 +515,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml
             if (null == tokenDescriptor)
                 throw LogArgumentNullException(nameof(tokenDescriptor));
 
+            if (tokenDescriptor.SecondarySigningCredentials is not null)
+                throw LogExceptionMessage(new NotSupportedException(FormatInvariant(
+                    LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(SecurityTokenDescriptor.SecondarySigningCredentials)))));
+
             var statements = CreateStatements(tokenDescriptor, authenticationInformation);
             var conditions = CreateConditions(tokenDescriptor);
             var advice = CreateAdvice(tokenDescriptor);
@@ -922,6 +926,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml
         /// </summary>
         /// <param name="securityToken">a <see cref="SamlSecurityToken"/> that contains the <see cref="SamlConditions"/>.</param>
         /// <param name="validationParameters">The <see cref="TokenValidationParameters"/> to be used for validating the token.</param>
+        /// <remarks>If conditions are absent and audience presence is not required, lifetime validation is invoked with null validity dates.</remarks>
         /// <exception cref="ArgumentNullException">If <paramref name="securityToken"/> is null or empty.</exception>
         /// <exception cref="ArgumentNullException">If <paramref name="validationParameters"/> is null.</exception>
         /// <exception cref="ArgumentNullException">If <see cref="SamlSecurityToken.Assertion"/> is null.</exception>
@@ -943,6 +948,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml
                 if (validationParameters.RequireAudience)
                     throw LogExceptionMessage(new SamlSecurityTokenException(LogMessages.IDX11401));
 
+                ValidateLifetime(null, null, securityToken, validationParameters);
                 return;
             }
 
@@ -1186,6 +1192,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml
             if (validationParameters == null)
                 throw LogArgumentNullException(nameof(validationParameters));
 
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+                throw LogExceptionMessage(new NotSupportedException(FormatInvariant(
+                    LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(TokenValidationParameters.SecondarySignatureValidationParameters)))));
+
             validationParameters = SamlTokenUtilities.PopulateValidationParametersWithCurrentConfigurationAsync(validationParameters).ConfigureAwait(false).GetAwaiter()
                 .GetResult();
 
@@ -1209,6 +1219,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml
 
                 if (validationParameters == null)
                     throw LogArgumentNullException(nameof(validationParameters));
+
+                if (validationParameters.SecondarySignatureValidationParameters is not null)
+                    throw LogExceptionMessage(new NotSupportedException(FormatInvariant(
+                        LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(TokenValidationParameters.SecondarySignatureValidationParameters)))));
 
                 if (token.Length > MaximumTokenSizeInBytes)
                     throw LogExceptionMessage(new ArgumentException(FormatInvariant(TokenLogMessages.IDX10209, LogHelper.MarkAsNonPII(token.Length), LogHelper.MarkAsNonPII(MaximumTokenSizeInBytes))));
@@ -1255,6 +1269,10 @@ namespace Microsoft.IdentityModel.Tokens.Saml
 
             if (validationParameters == null)
                 throw LogArgumentNullException(nameof(validationParameters));
+
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+                throw LogExceptionMessage(new NotSupportedException(FormatInvariant(
+                    LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(TokenValidationParameters.SecondarySignatureValidationParameters)))));
 
             if (token.Length > MaximumTokenSizeInBytes)
                 throw LogExceptionMessage(new ArgumentException(FormatInvariant(TokenLogMessages.IDX10209, LogHelper.MarkAsNonPII(token.Length), LogHelper.MarkAsNonPII(MaximumTokenSizeInBytes))));

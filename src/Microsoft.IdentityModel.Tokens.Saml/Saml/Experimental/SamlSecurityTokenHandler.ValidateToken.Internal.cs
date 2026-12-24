@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.IdentityModel.Logging;
 using Microsoft.IdentityModel.Tokens.Experimental;
 
 #nullable enable
@@ -30,6 +31,11 @@ namespace Microsoft.IdentityModel.Tokens.Saml
             if (validationParameters is null)
                 return ValidationError.NullParameter(
                     nameof(validationParameters),
+                    ValidationError.GetCurrentStackFrame());
+
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+                return ValidationError.FeatureNotSupported(
+                    new MessageDetail(LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(ValidationParameters.SecondarySignatureValidationParameters))),
                     ValidationError.GetCurrentStackFrame());
 
             var tokenReadingResult = ReadSamlToken(token, callContext);
@@ -64,6 +70,11 @@ namespace Microsoft.IdentityModel.Tokens.Saml
                     ValidationError.GetCurrentStackFrame());
             }
 
+            if (validationParameters.SecondarySignatureValidationParameters is not null)
+                return ValidationError.FeatureNotSupported(
+                    new MessageDetail(LogMessages.IDX11403, LogHelper.MarkAsNonPII(nameof(ValidationParameters.SecondarySignatureValidationParameters))),
+                    ValidationError.GetCurrentStackFrame());
+
             if (securityToken is not SamlSecurityToken samlToken)
             {
                 return new ValidationError(
@@ -95,26 +106,35 @@ namespace Microsoft.IdentityModel.Tokens.Saml
             if (!lifetimeResult.Succeeded)
                 return lifetimeResult.Error!.AddCurrentStackFrame();
 
-            List<string> audiences = [];
+            ValidationResult<string, ValidationError>? audienceResult = null;
             if (samlToken.Assertion?.Conditions?.Conditions is not null)
             {
                 foreach (var condition in samlToken.Assertion.Conditions.Conditions)
                     if (condition is SamlAudienceRestrictionCondition audienceRestriction)
                     {
+                        List<string> audiences = [];
                         foreach (Uri audience in audienceRestriction.Audiences)
                             audiences.Add(audience.OriginalString);
+
+                        audienceResult = Validators.ValidateAudienceInternal(
+                            audiences,
+                            samlToken,
+                            validationParameters,
+                            callContext);
+
+                        if (!audienceResult.Value.Succeeded)
+                            return audienceResult.Value.Error!.AddCurrentStackFrame();
                     }
             }
 
-            ValidationResult<string, ValidationError> audienceResult =
-                Validators.ValidateAudienceInternal(
-                    audiences,
+            audienceResult ??= Validators.ValidateAudienceInternal(
+                    [],
                     samlToken,
                     validationParameters,
                     callContext);
 
-            if (!audienceResult.Succeeded)
-                return audienceResult.Error!.AddCurrentStackFrame();
+            if (!audienceResult.Value.Succeeded)
+                return audienceResult.Value.Error!.AddCurrentStackFrame();
 
             ValidationResult<ValidatedIssuer, ValidationError> issuerResult =
                 await Validators.ValidateIssuerInternalAsync(
@@ -188,7 +208,7 @@ namespace Microsoft.IdentityModel.Tokens.Saml
 
             return new ValidatedToken(samlToken, this, validationParameters)
             {
-                ValidatedAudience = audienceResult.Result,
+                ValidatedAudience = audienceResult.Value.Result,
                 ValidatedAlgorithm = algorithmResult.Result,
                 ValidatedLifetime = lifetimeResult.Result,
                 ValidatedIssuer = issuerResult.Result,

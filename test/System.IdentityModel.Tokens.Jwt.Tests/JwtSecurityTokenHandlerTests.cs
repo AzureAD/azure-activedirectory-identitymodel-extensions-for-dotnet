@@ -11,6 +11,7 @@ using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.TestUtils;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.IdentityModel.Tokens.Experimental;
 using Microsoft.IdentityModel.Validators;
 using Newtonsoft.Json.Linq;
 using Xunit;
@@ -25,6 +26,56 @@ namespace System.IdentityModel.Tokens.Jwt.Tests
 {
     public class JwtSecurityTokenHandlerTests
     {
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task SecondarySignatureValidationParameters_AreNotSupported(bool encrypted, bool requireSignature)
+        {
+            // Arrange
+            var handler = new JwtSecurityTokenHandler();
+            var descriptor = Default.SecurityTokenDescriptor(
+                encrypted ? Default.SymmetricEncryptingCredentials : null,
+                Default.SymmetricSigningCredentials,
+                null);
+            string token = handler.CreateEncodedJwt(descriptor);
+            var parameters = Default.SymmetricEncryptSignTokenValidationParameters;
+            Assert.NotNull(handler.ValidateToken(token, parameters, out _));
+            Assert.True((await handler.ValidateTokenAsync(token, parameters)).IsValid);
+            parameters.SecondarySignatureValidationParameters = new SecondarySignatureValidationParameters
+            {
+                RequireSignature = requireSignature
+            };
+
+            // Act
+            var exception = Assert.Throws<NotSupportedException>(() => handler.ValidateToken(token, parameters, out _));
+            var result = await handler.ValidateTokenAsync(token, parameters);
+
+            // Assert
+            Assert.Contains("IDX12743:", exception.Message);
+            Assert.False(result.IsValid);
+            Assert.Contains("IDX12743:", Assert.IsType<NotSupportedException>(result.Exception).Message);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void SecondarySigningCredentials_AreNotSupported(bool encrypted)
+        {
+            // Arrange
+            var handler = new JwtSecurityTokenHandler();
+            var descriptor = Default.SecurityTokenDescriptor(
+                encrypted ? Default.SymmetricEncryptingCredentials : null,
+                Default.SymmetricSigningCredentials,
+                null);
+            descriptor.SecondarySigningCredentials = Default.SymmetricSigningCredentials;
+
+            // Act / Assert
+            Assert.Contains("IDX12743:", Assert.Throws<NotSupportedException>(() => handler.CreateToken(descriptor)).Message);
+            Assert.Contains("IDX12743:", Assert.Throws<NotSupportedException>(() => handler.CreateJwtSecurityToken(descriptor)).Message);
+            Assert.Contains("IDX12743:", Assert.Throws<NotSupportedException>(() => handler.CreateEncodedJwt(descriptor)).Message);
+        }
 
         [Fact]
         public void JwtSecurityTokenHandler_CreateToken_SameTypeMultipleValues()

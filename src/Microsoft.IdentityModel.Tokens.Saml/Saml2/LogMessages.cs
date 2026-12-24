@@ -13,10 +13,12 @@ namespace Microsoft.IdentityModel.Tokens.Saml2
     {
 #pragma warning disable 1591
         // token validation
+        internal const string IDX13960 = "IDX13960: SAML2 secondary signature is missing, malformed, untrusted, or invalid for the assertion-only nested v1 profile.";
         internal const string IDX13400 = "IDX13400: The '{0}', can only process SecurityTokens of type: '{1}'. The SecurityToken received is of type: '{2}'.";
         internal const string IDX13001 = "IDX13001: A SAML2 assertion that specifies an AuthenticationContext DeclarationReference is not supported.To handle DeclarationReference, extend the Saml2SecurityTokenHandler and override ProcessAuthenticationStatement.";
         internal const string IDX13002 = "IDX13002: Unable to validate token. TokenValidationParameters.RequireAudience is true but no AudienceRestrictions were found in the inbound token.";
         internal const string IDX13003 = "IDX13003: Unable to read Saml2SecurityToken. Exception thrown: '{0}'.";
+        internal const string IDX13004 = "IDX13004: Unable to canonicalize the recorded SAML2 assertion XML.";
 
         // signature creation / validation
         internal const string IDX13509 = "IDX13509: Unable to validate token, Subject is null.";

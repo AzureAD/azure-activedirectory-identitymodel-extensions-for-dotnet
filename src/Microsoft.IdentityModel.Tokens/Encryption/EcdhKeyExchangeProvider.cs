@@ -34,6 +34,11 @@ namespace Microsoft.IdentityModel.Tokens
         /// <param name="alg">alg header parameter value.</param>
         /// <param name="enc">enc header parameter value.</param>
         /// </summary>
+        /// <remarks>
+        /// Named curves with resolved identifiers are checked during construction. Other curve representations
+        /// are validated by the platform when <see cref="GenerateKdf"/> performs key agreement.
+        /// </remarks>
+        /// <exception cref="ArgumentException">The keys have different resolved named-curve identifiers.</exception>
         public EcdhKeyExchangeProvider(SecurityKey privateKey, SecurityKey publicKey, string alg, string enc)
         {
             if (privateKey == null)
@@ -74,16 +79,23 @@ namespace Microsoft.IdentityModel.Tokens
                     );
 
             int kdfLength = KeyDataLen / 8; // number of octets
-            // prepend bytes that represent n = ceiling of (keydatalen / hashlen), see section 5.8.1.1: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-56Ar2.pdf
-            // hashlen is always 256 for ecdh-es, see: https://datatracker.ietf.org/doc/html/rfc7518#section-4.6.2
-            // for supported algorithms it is always '1', for saml might be different
-            byte[] prepend = new byte[4] { 0, 0, 0, 1 };
+            const int hashLength = 32; // SHA-256 output in octets, per RFC 7518 section 4.6.2.
+            int blockCount = (kdfLength + hashLength - 1) / hashLength;
+            // Prepend the 32-bit big-endian block counter, starting at 1 (NIST SP 800-56A section 5.8.1).
+            byte[] prepend = new byte[4];
             SetAppendBytes(apu, apv, out byte[] append);
             byte[] kdf = new byte[kdfLength];
 
-            // JWA's spec https://datatracker.ietf.org/doc/html/rfc7518#section-4.6.2 specifies SHA256, saml might be different
-            byte[] derivedKey = _ecdhPrivate.DeriveKeyFromHash(_ecdhPublic.PublicKey, HashAlgorithmName.SHA256, prepend, append);
-            Array.Copy(derivedKey, kdf, kdfLength);
+            for (int counter = 1; counter <= blockCount; counter++)
+            {
+                prepend[0] = (byte)(counter >> 24);
+                prepend[1] = (byte)(counter >> 16);
+                prepend[2] = (byte)(counter >> 8);
+                prepend[3] = (byte)counter;
+                byte[] derivedKey = _ecdhPrivate.DeriveKeyFromHash(_ecdhPublic.PublicKey, HashAlgorithmName.SHA256, prepend, append);
+                int offset = (counter - 1) * hashLength;
+                Array.Copy(derivedKey, 0, kdf, offset, Math.Min(hashLength, kdfLength - offset));
+            }
 
             return new SymmetricSecurityKey(kdf);
         }
@@ -122,11 +134,11 @@ namespace Microsoft.IdentityModel.Tokens
                 else if (SecurityAlgorithms.Aes256Gcm.Equals(enc, StringComparison.InvariantCulture))
                     KeyDataLen = 256;
                 else if (SecurityAlgorithms.Aes128CbcHmacSha256.Equals(enc, StringComparison.InvariantCulture))
-                    KeyDataLen = 128;
-                else if (SecurityAlgorithms.Aes192CbcHmacSha384.Equals(enc, StringComparison.InvariantCulture))
-                    KeyDataLen = 192;
-                else if (SecurityAlgorithms.Aes256CbcHmacSha512.Equals(enc, StringComparison.InvariantCulture))
                     KeyDataLen = 256;
+                else if (SecurityAlgorithms.Aes192CbcHmacSha384.Equals(enc, StringComparison.InvariantCulture))
+                    KeyDataLen = 384;
+                else if (SecurityAlgorithms.Aes256CbcHmacSha512.Equals(enc, StringComparison.InvariantCulture))
+                    KeyDataLen = 512;
             }
             else
             {
@@ -155,20 +167,48 @@ namespace Microsoft.IdentityModel.Tokens
                 throw LogHelper.LogExceptionMessage(new NotSupportedException(LogHelper.FormatInvariant(LogMessages.IDX10715, LogHelper.MarkAsNonPII(enc))));
         }
 
+        // Lightweight pre-check; the platform validates curve compatibility during key agreement.
         private void ValidateCurves(string privateKeyArgName, string publicKeyArgName)
         {
-            if (_ecParamsPrivate.Curve.Equals(_ecParamsPublic.Curve))
+            string privateCurveOid = GetNamedCurveOid(_ecParamsPrivate.Curve);
+            string publicCurveOid = GetNamedCurveOid(_ecParamsPublic.Curve);
+
+            if (!string.IsNullOrEmpty(privateCurveOid)
+                && !string.IsNullOrEmpty(publicCurveOid)
+                && !string.Equals(privateCurveOid, publicCurveOid, StringComparison.Ordinal))
             {
-                throw LogHelper.LogArgumentException<ArgumentException>(
-                    privateKeyArgName,
+                throw LogHelper.LogExceptionMessage(new ArgumentException(
                     LogHelper.FormatInvariant(
                         LogMessages.IDX11000,
                         LogHelper.MarkAsNonPII(privateKeyArgName),
-                        LogHelper.MarkAsNonPII(_ecParamsPrivate.Curve.ToString()),
+                        LogHelper.MarkAsNonPII(privateCurveOid),
                         LogHelper.MarkAsNonPII(publicKeyArgName),
-                        LogHelper.MarkAsNonPII(_ecParamsPublic.Curve.ToString()))
-                    );
+                        LogHelper.MarkAsNonPII(publicCurveOid)),
+                    privateKeyArgName));
             }
+        }
+
+        private static string GetNamedCurveOid(ECCurve curve)
+        {
+            if (!curve.IsNamed)
+                return null;
+
+            if (!string.IsNullOrEmpty(curve.Oid?.Value))
+                return curve.Oid.Value;
+
+            string friendlyName = curve.Oid?.FriendlyName;
+            if (string.IsNullOrEmpty(friendlyName))
+                return null;
+
+            // .NET Framework exports these curves by name without resolving their numeric OIDs.
+            if (string.Equals(friendlyName, nameof(ECCurve.NamedCurves.nistP256), StringComparison.OrdinalIgnoreCase))
+                return "1.2.840.10045.3.1.7";
+            if (string.Equals(friendlyName, nameof(ECCurve.NamedCurves.nistP384), StringComparison.OrdinalIgnoreCase))
+                return "1.3.132.0.34";
+            if (string.Equals(friendlyName, nameof(ECCurve.NamedCurves.nistP521), StringComparison.OrdinalIgnoreCase))
+                return "1.3.132.0.35";
+
+            return null;
         }
 
         private static ECParameters GetECParametersFromKey(SecurityKey key, bool isPrivate, string nameOfKey)

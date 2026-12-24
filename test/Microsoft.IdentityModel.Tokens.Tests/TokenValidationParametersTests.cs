@@ -9,18 +9,18 @@ using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Protocols.WsFederation;
 using Microsoft.IdentityModel.TestUtils;
+using Microsoft.IdentityModel.Tokens.Experimental;
 using Xunit;
 
 namespace Microsoft.IdentityModel.Tokens.Tests
 {
     public class TokenValidationParametersTests
     {
-        int ExpectedPropertyCount = 64;
+        int ExpectedPropertyCount = 65;
 
         // GetSets() compares the total property count which includes internal properties, against a list of public properties, minus delegates.
         // This allows us to keep track of any properties we are including in the total that are not public nor delegates.
-        // Remove if/once we make TimeProvider public. As the GetSets() test will fail.
-        List<string> internalNonDelegateProperties = new() { "TimeProvider" };
+        List<string> internalNonDelegateProperties = new() { "TimeProvider", "SecondarySignatureValidationParameters" };
 
         [Fact]
         public void Publics()
