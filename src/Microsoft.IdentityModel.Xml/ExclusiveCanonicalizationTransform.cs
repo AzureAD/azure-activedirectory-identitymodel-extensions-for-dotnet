@@ -53,6 +53,14 @@ namespace Microsoft.IdentityModel.Xml
             using (var stream = new MemoryStream())
             using (var writer = XmlDictionaryWriter.CreateTextWriter(Stream.Null))
             {
+                // Namespaces that are in scope when canonicalization starts are rendered on the first element if their prefix is in the PrefixList.
+                if (tokenStream.InclusiveNamespaces != null)
+                {
+                    writer.WriteStartElement("ancestor");
+                    foreach (var inclusiveNamespace in tokenStream.InclusiveNamespaces)
+                        writer.WriteXmlnsAttribute(inclusiveNamespace.Key, inclusiveNamespace.Value);
+                }
+
                 writer.StartCanonicalization(stream, IncludeComments, XmlUtil.TokenizeInclusiveNamespacesPrefixList(InclusiveNamespacesPrefixList));
                 tokenStream.WriteTo(writer);
                 writer.EndCanonicalization();
