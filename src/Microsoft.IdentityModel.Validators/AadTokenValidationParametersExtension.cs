@@ -8,6 +8,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Logging;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.IdentityModel.Tokens.Experimental;
 
 namespace Microsoft.IdentityModel.Validators
 {
@@ -208,6 +209,15 @@ namespace Microsoft.IdentityModel.Validators
                     {
                         EnforceSingleClaimCaseInsensitive(jwtSecurityToken.Payload.Keys, AadIssuerValidatorConstants.Tid);
                         return jwtTid;
+                    }
+
+                    return string.Empty;
+
+                case ITokenPayloadReader payloadReader:
+                    if (payloadReader.TryGetPayloadValue<string>(AadIssuerValidatorConstants.Tid, out string payloadTid))
+                    {
+                        EnforceSingleClaimCaseInsensitive(payloadReader.PayloadClaimNames, AadIssuerValidatorConstants.Tid);
+                        return payloadTid;
                     }
 
                     return string.Empty;

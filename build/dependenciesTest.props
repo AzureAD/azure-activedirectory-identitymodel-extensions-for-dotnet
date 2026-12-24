@@ -16,6 +16,7 @@
     <OpenTelemetryVersion>1.15.3</OpenTelemetryVersion>
     <SystemNetHttp>4.3.4</SystemNetHttp>
     <SystemSecurityClaimsVersion>4.3.0</SystemSecurityClaimsVersion>
+    <SystemSecurityCryptographyCoseVersion>10.0.16</SystemSecurityCryptographyCoseVersion>
     <SystemTextJsonVersion>8.0.5</SystemTextJsonVersion>
     <SystemTextRegularExpressions>4.3.1</SystemTextRegularExpressions>
     <XunitRunnerConsoleVersion>2.9.2</XunitRunnerConsoleVersion>
@@ -34,6 +35,7 @@
   </PropertyGroup>
   
   <PropertyGroup Condition="'$(TargetFramework)' == 'net6.0'">
+    <SystemSecurityCryptographyCoseVersion>8.0.2</SystemSecurityCryptographyCoseVersion>
     <MicrosoftExtensionsTimeProviderTestingVersion>8.10.0</MicrosoftExtensionsTimeProviderTestingVersion>
   </PropertyGroup>
 </Project>

@@ -79,3 +79,6 @@ static Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureVerifier.Va
 static Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureVerifier.VerifyWithConfigurationKeys(in Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest request, byte[] signingInput, int signingInputLength, byte[] signature, int signatureLength) -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureResult
 static Microsoft.IdentityModel.Tokens.Experimental.ValidationError.FeatureNotSupported(Microsoft.IdentityModel.Tokens.Experimental.MessageDetail messageDetail, System.Diagnostics.StackFrame stackFrame) -> Microsoft.IdentityModel.Tokens.Experimental.ValidationError
 static readonly Microsoft.IdentityModel.Tokens.Experimental.ValidationFailureType.FeatureNotSupported -> Microsoft.IdentityModel.Tokens.Experimental.ValidationFailureType
+Microsoft.IdentityModel.Tokens.Experimental.ITokenPayloadReader
+Microsoft.IdentityModel.Tokens.Experimental.ITokenPayloadReader.PayloadClaimNames.get -> System.Collections.Generic.IEnumerable<string>
+Microsoft.IdentityModel.Tokens.Experimental.ITokenPayloadReader.TryGetPayloadValue<T>(string name, out T value) -> bool
