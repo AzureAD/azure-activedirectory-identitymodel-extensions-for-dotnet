@@ -220,7 +220,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     int payloadEnd = (int)utf8ByteMemoryStream.Length;
                     int signatureSize = 0;
                     if (tokenDescriptor.SigningCredentials != null)
-                        signatureSize = SupportedAlgorithms.GetMaxByteCount(tokenDescriptor.SigningCredentials.Algorithm);
+                        signatureSize = SupportedAlgorithms.GetMaxByteCount(tokenDescriptor.SigningCredentials.Algorithm, tokenDescriptor.SigningCredentials.Key);
 
                     int encodedBufferSize = (payloadEnd + 4 + signatureSize) / 3 * 4;
                     encodedChars = ArrayPool<char>.Shared.Rent(encodedBufferSize + 4);
@@ -244,11 +244,17 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     {
 #if NET6_0_OR_GREATER
                         signatureBytes = ArrayPool<byte>.Shared.Rent(signatureSize);
-                        bool signatureSucceeded = JwtTokenUtilities.CreateSignature(
+                        if (!JwtTokenUtilities.CreateSignature(
                             asciiBytes.AsSpan(0, sizeOfEncodedHeaderAndPayloadAsciiBytes),
                             signatureBytes,
                             tokenDescriptor.SigningCredentials,
-                            out int signatureLength);
+                            out int signatureLength))
+                            throw LogHelper.LogExceptionMessage(
+                                new CryptographicException(
+                                    LogHelper.FormatInvariant(
+                                        LogMessages.IDX14001,
+                                        LogHelper.MarkAsNonPII(tokenDescriptor.SigningCredentials.Algorithm),
+                                        LogHelper.MarkAsNonPII(tokenDescriptor.SigningCredentials.Key.KeyId))));
 #else
                         signatureBytes = JwtTokenUtilities.CreateEncodedSignature(asciiBytes, 0, sizeOfEncodedHeaderAndPayloadAsciiBytes, tokenDescriptor.SigningCredentials);
                         int signatureLength = signatureBytes.Length;
@@ -558,7 +564,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     int signatureSize = 0;
                     SigningCredentials signingCredentials = tokenDescriptor.SigningCredentials;
                     if (signingCredentials != null)
-                        signatureSize = SupportedAlgorithms.GetMaxByteCount(signingCredentials.Algorithm);
+                        signatureSize = SupportedAlgorithms.GetMaxByteCount(signingCredentials.Algorithm, signingCredentials.Key);
 
                     payloadBytes = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(payload.Length));
                     int payloadSize = Encoding.UTF8.GetBytes(payload, 0, payload.Length, payloadBytes, 0);
@@ -585,11 +591,17 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     {
 #if NET6_0_OR_GREATER
                         signatureBytes = ArrayPool<byte>.Shared.Rent(signatureSize);
-                        bool signatureSucceeded = JwtTokenUtilities.CreateSignature(
+                        if (!JwtTokenUtilities.CreateSignature(
                             asciiBytes.AsSpan(0, sizeOfEncodedHeaderAndPayloadAsciiBytes),
                             signatureBytes,
                             signingCredentials,
-                            out int signatureLength);
+                            out int signatureLength))
+                            throw LogHelper.LogExceptionMessage(
+                                new CryptographicException(
+                                    LogHelper.FormatInvariant(
+                                        LogMessages.IDX14001,
+                                        LogHelper.MarkAsNonPII(signingCredentials.Algorithm),
+                                        LogHelper.MarkAsNonPII(signingCredentials.Key.KeyId))));
 #else
                         signatureBytes = JwtTokenUtilities.CreateEncodedSignature(asciiBytes, 0, sizeOfEncodedHeaderAndPayloadAsciiBytes, signingCredentials);
                         int signatureLength = signatureBytes.Length;

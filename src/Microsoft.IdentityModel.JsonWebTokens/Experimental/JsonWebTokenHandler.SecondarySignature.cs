@@ -76,7 +76,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     stream.GetBuffer().AsSpan(headerLength, (int)stream.Length - headerLength),
                     out int inputLength);
 #if NET6_0_OR_GREATER
-                signature = ArrayPool<byte>.Shared.Rent(SupportedAlgorithms.GetMaxByteCount(credentials.Algorithm));
+                signature = ArrayPool<byte>.Shared.Rent(SupportedAlgorithms.GetMaxByteCount(credentials.Algorithm, credentials.Key));
                 if (!JwtTokenUtilities.CreateSignature(signingInput.AsSpan(0, inputLength), signature, credentials, out int signatureLength))
                     throw LogHelper.LogExceptionMessage(new CryptographicException(LogMessages.IDX14353));
 #else

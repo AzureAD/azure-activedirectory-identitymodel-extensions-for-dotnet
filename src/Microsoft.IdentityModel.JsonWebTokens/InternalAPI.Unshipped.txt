@@ -12,3 +12,4 @@ Microsoft.IdentityModel.JsonWebTokens.Experimental.SecondarySignatureClaimNames
 const Microsoft.IdentityModel.JsonWebTokens.Experimental.SecondarySignatureClaimNames.Algorithm = "xms_alg2" -> string
 const Microsoft.IdentityModel.JsonWebTokens.Experimental.SecondarySignatureClaimNames.KeyId = "xms_kid2" -> string
 const Microsoft.IdentityModel.JsonWebTokens.Experimental.SecondarySignatureClaimNames.Signature = "xms_sig2" -> string
+const Microsoft.IdentityModel.JsonWebTokens.LogMessages.IDX14001 = "IDX14001: Unable to create the signature of the JWT. Algorithm: '{0}', SecurityKey: '{1}'." -> string

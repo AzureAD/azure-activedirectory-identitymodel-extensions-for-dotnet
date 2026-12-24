@@ -1077,7 +1077,7 @@ namespace Microsoft.IdentityModel.Tokens.Tests
             try
             {
                 byte[] signature = theoryData.SignatureProvider.Sign(theoryData.Bytes);
-                int maximumSignatureSize = SupportedAlgorithms.GetMaxByteCount(theoryData.SignatureProvider.Algorithm);
+                int maximumSignatureSize = SupportedAlgorithms.GetMaxByteCount(theoryData.SignatureProvider.Algorithm, theoryData.SignatureProvider.Key);
                 if (signature.Length > maximumSignatureSize)
                     context.AddDiff($"signature.Length: '{signature.Length}' > maximumSignatureSize: '{maximumSignatureSize}'.");
 
@@ -1108,6 +1108,7 @@ namespace Microsoft.IdentityModel.Tokens.Tests
                 AddRSAKeySize(KeyingMaterial.RsaSecurityKey_1024, theoryData);
                 AddRSAKeySize(KeyingMaterial.RsaSecurityKey_2048, theoryData);
                 AddRSAKeySize(KeyingMaterial.RsaSecurityKey_4096, theoryData);
+                AddRSAKeySize(KeyingMaterial.RsaSecurityKey_8192, theoryData);
 
                 theoryData.Add(new SignTheoryData("Custom2K")
                 {
