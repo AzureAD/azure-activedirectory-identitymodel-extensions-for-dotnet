@@ -171,6 +171,33 @@ public class CwtTokenHandlerTests
     }
 
     [Theory]
+    [InlineData(4, true)]
+    [InlineData(16, false)]
+    [InlineData(42, false)]
+    [InlineData(2, false)]
+    public async Task CriticalHeaders_MustBeUnderstoodAndPresentInProtectedMap(int criticalLabel, bool valid)
+    {
+        using var issuer = new MockIssuer();
+        var encoded = issuer.CreateProfileToken(writeHeaders: writer =>
+        {
+            writer.WriteStartMap(4);
+            writer.WriteInt32(2);
+            writer.WriteStartArray(1);
+            writer.WriteInt32(criticalLabel);
+            writer.WriteEndArray();
+            writer.WriteInt32(1); writer.WriteInt32(-7);
+            writer.WriteInt32(4); writer.WriteByteString(MockIssuer.KeyIdBytes);
+            writer.WriteInt32(42); writer.WriteTextString("extension");
+            writer.WriteEndMap();
+        });
+
+        var result = await new CwtTokenHandler().ValidateTokenAsync(encoded, issuer.Parameters);
+        Assert.Equal(valid, result.IsValid);
+        if (!valid)
+            Assert.IsType<SecurityTokenMalformedException>(result.Exception);
+    }
+
+    [Theory]
     [InlineData("missing-alg")]
     [InlineData("empty-typ")]
     [InlineData("out-of-range-typ")]

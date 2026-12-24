@@ -24,6 +24,60 @@ public class CwtSignatureValidationTests
     private static readonly AsyncLocal<List<string>?> s_telemetryErrors = new();
     private static readonly MeterListener s_listener = StartListener();
 
+    [Fact]
+    public async Task RegisteredAlgorithm_RequiresMatchingRegistrationProviderAndPolicy()
+    {
+        using var issuer = TestIssuer.Create(SecurityAlgorithms.EcdsaSha256, KeyId1);
+        var encoded = issuer.CreateCwt(TokenClaims.Default, -70001);
+        var handler = new CwtTokenHandler();
+        var parameters = Parameters(issuer.PublicKey);
+        parameters.ValidAlgorithms = ["test-signature"];
+        Assert.IsType<SecurityTokenMalformedException>((await handler.ValidateTokenAsync(encoded, parameters)).Exception);
+
+        handler.RegisterSigningAlgorithm(-70001, "test-signature", length => length == 64,
+            (key, _) => key is ECDsaSecurityKey && key.KeySize == 256);
+        var parsed = handler.ReadCwtToken(encoded);
+        Assert.False((await handler.ValidateTokenAsync(parsed, parameters)).IsValid);
+        parameters.CryptoProviderFactory = new TestSignatureFactory();
+        var result = await handler.ValidateTokenAsync(parsed, parameters);
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        Assert.Same(issuer.PublicKey, parsed.SigningKey);
+        Assert.IsType<SecurityTokenInvalidAlgorithmException>(
+            (await new CwtTokenHandler().ValidateTokenAsync(parsed, parameters)).Exception);
+
+        parameters.ValidAlgorithms = [SecurityAlgorithms.EcdsaSha256];
+        Assert.False((await handler.ValidateTokenAsync(encoded, parameters)).IsValid);
+    }
+
+    [Fact]
+    public async Task Registration_CannotOverrideDefaultsOrSkipSignatureConstraints()
+    {
+        using var issuer = TestIssuer.Create(SecurityAlgorithms.EcdsaSha256, KeyId1);
+        var handler = new CwtTokenHandler();
+        var parameters = Parameters(issuer.PublicKey);
+        var encoded = issuer.CreateCwt(TokenClaims.Default, -70001);
+        Assert.Throws<ArgumentException>(() => handler.RegisterSigningAlgorithm(-7, "other", _ => true, (_, _) => true));
+        Assert.Throws<ArgumentException>(() => handler.RegisterSigningAlgorithm(5, "other", _ => true, (_, _) => true));
+        handler.RegisterSigningAlgorithm(-70001, SecurityAlgorithms.EcdsaSha256, length => length == 96, (_, _) => true);
+        Assert.IsType<SecurityTokenMalformedException>((await handler.ValidateTokenAsync(encoded, parameters)).Exception);
+
+        var other = new CwtTokenHandler();
+        other.RegisterSigningAlgorithm(-70001, SecurityAlgorithms.EcdsaSha256, length => length == 64, (_, _) => false);
+        var rejected = await other.ValidateTokenAsync(encoded, parameters);
+        Assert.IsType<SecurityTokenInvalidAlgorithmException>(rejected.Exception.InnerException);
+    }
+
+    private sealed class TestSignatureFactory : CryptoProviderFactory
+    {
+        public override bool IsSupportedAlgorithm(string algorithm, SecurityKey key) => algorithm == "test-signature";
+
+        public override SignatureProvider CreateForVerifying(SecurityKey key, string algorithm)
+            => Default.CreateForVerifying(key, SecurityAlgorithms.EcdsaSha256);
+
+        public override void ReleaseSignatureProvider(SignatureProvider signatureProvider)
+            => Default.ReleaseSignatureProvider(signatureProvider);
+    }
+
     [Theory]
     [InlineData(SecurityAlgorithms.EcdsaSha256, -9)]
     [InlineData(SecurityAlgorithms.EcdsaSha384, -51)]

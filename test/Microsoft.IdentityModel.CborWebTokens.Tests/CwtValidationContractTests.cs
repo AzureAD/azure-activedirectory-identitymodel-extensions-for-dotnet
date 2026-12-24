@@ -41,7 +41,8 @@ public sealed class CwtValidationContractTests : IDisposable
 
     public void Dispose() => _rsa.Dispose();
 
-    private string Sign(bool optionalClaims = true, object? type = null, bool? protectedKid = true, bool privateInteger = false)
+    private string Sign(bool optionalClaims = true, object? type = null, bool? protectedKid = true, bool privateInteger = false,
+        bool additionalHeaders = false)
     {
         var payload = new CborWriter();
         payload.WriteStartMap((optionalClaims ? 4 : 2) + (privateInteger ? 1 : 0));
@@ -64,6 +65,11 @@ public sealed class CwtValidationContractTests : IDisposable
         payload.WriteEndMap();
         var headers = new CoseHeaderMap();
         var unprotected = new CoseHeaderMap();
+        if (additionalHeaders)
+        {
+            headers.Add(CoseHeaderLabel.ContentType, "application/cwt");
+            unprotected.Add(new CoseHeaderLabel("routing"), "east");
+        }
         if (protectedKid is bool protect)
             (protect ? headers : unprotected).Add(CoseHeaderLabel.KeyIdentifier, new byte[] { 1, 2, 3 });
         if (type is int number)
@@ -147,6 +153,30 @@ public sealed class CwtValidationContractTests : IDisposable
         var result = await _handler.ValidateTokenAsync(Sign(protectedKid: null), _parameters);
         Assert.True(result.IsValid, result.Exception?.ToString());
         Assert.Same(Assert.Single(previous.SigningKeys), result.SecurityToken.SigningKey);
+    }
+
+    [Fact]
+    public async Task AdditionalHeaders_PreserveBothMapsAndOnlyAuthenticateProtectedBytes()
+    {
+        var encoded = Sign(type: 61, additionalHeaders: true);
+        var result = await _handler.ValidateTokenAsync(encoded, _parameters);
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        var token = Assert.IsType<CwtSecurityToken>(result.SecurityToken);
+        Assert.True(token.HasAdditionalHeaders);
+        var bytes = Base64UrlEncoder.DecodeBytes(encoded);
+        var reader = new CborReader(bytes);
+        reader.ReadTag();
+        reader.ReadStartArray();
+        Assert.Equal(reader.ReadByteString(), token.ProtectedHeaders.ToArray());
+        Assert.Equal(reader.ReadEncodedValue().ToArray(), token.UnprotectedHeaders.ToArray());
+
+        var routing = bytes.AsSpan().IndexOf("east"u8);
+        bytes[routing] = (byte)'w';
+        Assert.True((await _handler.ValidateTokenAsync(Base64UrlEncoder.Encode(bytes), _parameters)).IsValid);
+        var content = bytes.AsSpan().IndexOf("application/cwt"u8);
+        bytes[content] = (byte)'A';
+        Assert.IsType<SecurityTokenInvalidSignatureException>(
+            (await _handler.ValidateTokenAsync(Base64UrlEncoder.Encode(bytes), _parameters)).Exception);
     }
 
     [Fact]

@@ -300,10 +300,6 @@ public class CwtJwtParityTests
         });
 
         AssertSameOutcome(results, valid);
-        var policy = new CwtValidationPolicy(Issuer, [audience], [issuer.PublicKey]);
-        var strict = await new CwtTokenHandler().ValidateTokenAsync(issuer.CreateCwt(TokenClaims.Default), policy);
-        Assert.False(strict.IsValid);
-        Assert.IsType<SecurityTokenInvalidAudienceException>(strict.Exception);
     }
 
     [Fact]

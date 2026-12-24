@@ -18,6 +18,13 @@ using Microsoft.IdentityModel.Tokens.Experimental;
 
 namespace Microsoft.IdentityModel.CborWebTokens.Experimental;
 
+internal sealed class CwtSigningAlgorithm(string name, Func<int, bool> isValidLength, Func<SecurityKey, int, bool> supportsKey)
+{
+    internal string Name { get; } = name;
+    internal Func<int, bool> IsValidLength { get; } = isValidLength;
+    internal Func<SecurityKey, int, bool> SupportsKey { get; } = supportsKey;
+}
+
 /// <summary>Reads and validates the experimental COSE_Sign1 CWT profile.</summary>
 /// <remarks>
 /// Validation follows <c>JsonWebTokenHandler</c>: it uses <see cref="TokenValidationParameters.ConfigurationManager"/>
@@ -48,6 +55,22 @@ internal sealed class CwtTokenHandler : TokenHandler
 
     /// <summary>Overrides Microsoft private-label mapping when reading a token. Set before use.</summary>
     internal CwtClaimMapper? ClaimMapper { get; set; }
+
+    private Dictionary<int, CwtSigningAlgorithm>? _algorithms;
+
+    /// <summary>Registers an additional COSE signature identifier before the handler is used.</summary>
+    internal void RegisterSigningAlgorithm(int label, string name, Func<int, bool> isValidLength, Func<SecurityKey, int, bool> supportsKey)
+    {
+        if (label is 0 or (>= 4 and <= 7) || CoseSign1Reader.MapCoseAlgorithm(label) is not null)
+            throw new ArgumentException("Reserved, MAC and built-in COSE identifiers cannot be registered.", nameof(label));
+        if (string.IsNullOrWhiteSpace(name) || string.Equals(name, SecurityAlgorithms.None, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("A signature algorithm name is required.", nameof(name));
+        if (isValidLength is null)
+            throw new ArgumentNullException(nameof(isValidLength));
+        if (supportsKey is null)
+            throw new ArgumentNullException(nameof(supportsKey));
+        (_algorithms ??= new()).Add(label, new CwtSigningAlgorithm(name, isValidLength, supportsKey));
+    }
 
     /// <summary>
     /// Gets or sets the maximum nesting depth of CBOR arrays and maps in the claims payload. The claims map is depth 1.
@@ -80,7 +103,7 @@ internal sealed class CwtTokenHandler : TokenHandler
 
         try
         {
-            return CwtSecurityToken.Read(token, MaximumDepth, ClaimMapper);
+            return CwtSecurityToken.Read(token, MaximumDepth, ClaimMapper, _algorithms);
         }
         catch (Exception ex) when (ex is FormatException or CborContentException or InvalidOperationException
             or ArgumentException or CryptographicException or OverflowException or System.Text.Json.JsonException)
@@ -127,54 +150,15 @@ internal sealed class CwtTokenHandler : TokenHandler
             return InvalidResult(new ArgumentException("Expected a CwtSecurityToken.", nameof(token)));
 
         // The handler changes the refresh flags during validation, so it uses a copy of the caller's parameters.
-        return await ValidateParsedTokenAsync(cwt, validationParameters, boundIssuer: null, cloneParameters: true).ConfigureAwait(false);
+        return await ValidateParsedTokenAsync(cwt, validationParameters, cloneParameters: true).ConfigureAwait(false);
     }
 
     // Takes ownership of a per-request clone. Callers must not reuse it across validations.
     internal Task<TokenValidationResult> ValidateWithOwnedParametersAsync(CwtSecurityToken token, TokenValidationParameters parameters)
-        => ValidateParsedTokenAsync(token, parameters, boundIssuer: null, cloneParameters: false);
-
-    /// <summary>
-    /// Validates a CWT with a policy that binds one issuer to its signing keys and audiences.
-    /// </summary>
-    /// <param name="token">The base64url-encoded CWT.</param>
-    /// <param name="policy">The issuer, audiences and keys that the token must match.</param>
-    /// <returns>The validation result. Validation failures are returned in the result, not thrown.</returns>
-    /// <remarks>
-    /// The token <c>iss</c> must be equal to <see cref="CwtValidationPolicy.Issuer"/>. Only <see cref="CwtValidationPolicy.SigningKeys"/>,
-    /// or the keys of a configuration whose issuer is equal to <see cref="CwtValidationPolicy.Issuer"/>, can verify the signature.
-    /// Configuration refresh and last-known-good recovery operate as for <see cref="TokenValidationParameters"/>.
-    /// </remarks>
-    public async Task<TokenValidationResult> ValidateTokenAsync(string token, CwtValidationPolicy policy)
-    {
-        if (policy is null)
-            return InvalidResult(LogHelper.LogArgumentNullException(nameof(policy)));
-        if (string.IsNullOrEmpty(token))
-            return InvalidResult(LogHelper.LogArgumentNullException(nameof(token)));
-
-        CwtSecurityToken cwt;
-        TokenValidationParameters parameters;
-        try
-        {
-            cwt = ReadCwtToken(token);
-            parameters = policy.CreateValidationParameters();
-        }
-#pragma warning disable CA1031 // Match JsonWebTokenHandler: read failures become invalid results.
-        catch (Exception ex)
-#pragma warning restore CA1031
-        {
-            return InvalidResult(ex);
-        }
-
-        // Reject another issuer before metadata retrieval: a refresh cannot make the token valid.
-        if (!string.Equals(cwt.Issuer, policy.Issuer, StringComparison.Ordinal))
-            return InvalidResult(new SecurityTokenInvalidIssuerException("The CWT issuer is not the policy issuer.") { InvalidIssuer = cwt.Issuer });
-
-        return await ValidateParsedTokenAsync(cwt, parameters, policy.Issuer, cloneParameters: false).ConfigureAwait(false);
-    }
+        => ValidateParsedTokenAsync(token, parameters, cloneParameters: false);
 
     private async Task<TokenValidationResult> ValidateParsedTokenAsync(
-        CwtSecurityToken cwt, TokenValidationParameters callerParameters, string? boundIssuer, bool cloneParameters)
+        CwtSecurityToken cwt, TokenValidationParameters callerParameters, bool cloneParameters)
     {
         // The token properties report the most recent validation, also when the caller reuses a parsed token.
         cwt.SigningKey = null!;
@@ -184,7 +168,7 @@ internal sealed class CwtTokenHandler : TokenHandler
             CheckLimits(cwt);
             var parameters = cloneParameters ? callerParameters.Clone() : callerParameters;
             RequireSupportedParameters(parameters);
-            var result = await ValidateWithConfigurationAsync(cwt, parameters, callerParameters, boundIssuer).ConfigureAwait(false);
+            var result = await ValidateWithConfigurationAsync(cwt, parameters, callerParameters).ConfigureAwait(false);
             if (!result.IsValid && callerParameters.IncludeTokenOnFailedValidation)
                 result.TokenOnFailedValidation = cwt;
 
@@ -204,6 +188,10 @@ internal sealed class CwtTokenHandler : TokenHandler
 
     private void CheckLimits(CwtSecurityToken token)
     {
+        if (CoseSign1Reader.MapCoseAlgorithm(token.CoseAlgorithm) is null
+            && (_algorithms is null || !_algorithms.TryGetValue(token.CoseAlgorithm, out var registered)
+                || registered.Name != token.Algorithm || !registered.IsValidLength(token.Signature.Length)))
+            throw new SecurityTokenInvalidAlgorithmException("The validating handler does not support this COSE signature.");
         if (token.ClaimMapper != ClaimMapper)
             throw new SecurityTokenValidationException("The CWT was read with a different claim mapper.");
         if (token.EncodedToken.Length > MaximumTokenSizeInBytes || token.PayloadDepth > MaximumDepth)
@@ -214,7 +202,7 @@ internal sealed class CwtTokenHandler : TokenHandler
 
     // Mirrors JsonWebTokenHandler.ValidateTokenAsync(JsonWebToken, TokenValidationParameters).
     private async Task<TokenValidationResult> ValidateWithConfigurationAsync(
-        CwtSecurityToken cwt, TokenValidationParameters parameters, TokenValidationParameters callerParameters, string? boundIssuer)
+        CwtSecurityToken cwt, TokenValidationParameters parameters, TokenValidationParameters callerParameters)
     {
         // Only reuse signature input across attempts when the token cannot change.
         var signatureInput = parameters.TransformBeforeSignatureValidation is null
@@ -238,7 +226,7 @@ internal sealed class CwtTokenHandler : TokenHandler
             }
         }
 
-        var result = await TryValidateAsync(cwt, parameters, callerParameters, currentConfiguration, boundIssuer, signatureInput).ConfigureAwait(false);
+        var result = await TryValidateAsync(cwt, parameters, callerParameters, currentConfiguration, signatureInput).ConfigureAwait(false);
         if (configurationManager is null)
             return result;
 
@@ -269,7 +257,7 @@ internal sealed class CwtTokenHandler : TokenHandler
             // Retry only with a configuration that is not the one already used.
             if (!ReferenceEquals(lastConfiguration, currentConfiguration))
             {
-                result = await TryValidateAsync(cwt, parameters, callerParameters, currentConfiguration, boundIssuer, signatureInput).ConfigureAwait(false);
+                result = await TryValidateAsync(cwt, parameters, callerParameters, currentConfiguration, signatureInput).ConfigureAwait(false);
                 if (result.IsValid)
                 {
                     configurationManager.LastKnownGoodConfiguration = currentConfiguration;
@@ -295,7 +283,7 @@ internal sealed class CwtTokenHandler : TokenHandler
                     : !lkgConfiguration.Equals(currentConfiguration)
                         && IsRecoverableConfiguration(cwt.KeyId, currentConfiguration, lkgConfiguration, recoverableException, parameters))
                 {
-                    result = await TryValidateAsync(cwt, parameters, callerParameters, lkgConfiguration, boundIssuer, signatureInput).ConfigureAwait(false);
+                    result = await TryValidateAsync(cwt, parameters, callerParameters, lkgConfiguration, signatureInput).ConfigureAwait(false);
                     if (result.IsValid)
                         return result;
 
@@ -335,7 +323,6 @@ internal sealed class CwtTokenHandler : TokenHandler
         TokenValidationParameters parameters,
         TokenValidationParameters callerParameters,
         BaseConfiguration? configuration,
-        string? boundIssuer,
         byte[]? signatureInput)
     {
         try
@@ -349,7 +336,7 @@ internal sealed class CwtTokenHandler : TokenHandler
             }
 
             signatureInput ??= CoseSign1Reader.CreateSignatureInput(cwt.ProtectedHeaders.Span, cwt.Payload.Span);
-            return await ValidateAsync(cwt, parameters, callerParameters, configuration, boundIssuer, signatureInput).ConfigureAwait(false);
+            return await ValidateAsync(cwt, parameters, callerParameters, configuration, signatureInput).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // As in JsonWebTokenHandler: each attempt returns a result so that recovery can inspect it.
         catch (Exception ex)
@@ -364,16 +351,10 @@ internal sealed class CwtTokenHandler : TokenHandler
         TokenValidationParameters parameters,
         TokenValidationParameters callerParameters,
         BaseConfiguration? configuration,
-        string? boundIssuer,
         byte[] signatureInput)
     {
         cwt.SigningKey = null!;
         cwt.SecondarySigningKey = null;
-
-        // A policy accepts only the configuration of its issuer, so another issuer's keys never verify the token.
-        // The failure is recoverable: a refreshed or last-known-good configuration of the policy issuer can still apply.
-        if (boundIssuer is not null && configuration is not null && !string.Equals(configuration.Issuer, boundIssuer, StringComparison.Ordinal))
-            throw new SecurityTokenInvalidIssuerException("The configuration issuer is not the policy issuer.") { InvalidIssuer = configuration.Issuer };
 
         var customSignature = parameters.SignatureValidatorUsingConfiguration is not null || parameters.SignatureValidator is not null;
         var signatureLast = parameters.ValidateSignatureLast && !customSignature;
@@ -560,7 +541,8 @@ internal sealed class CwtTokenHandler : TokenHandler
         try
         {
             // Stage 1: the provider and the COSE key constraints must support the algorithm and the key.
-            if (!factory.IsSupportedAlgorithm(algorithm, key) || !IsCompatibleKey(algorithm, key, cwt.Signature.Length))
+            if (!factory.IsSupportedAlgorithm(algorithm, key)
+                || !IsCompatibleKey(cwt, key))
             {
                 failure = new SecurityTokenInvalidAlgorithmException(
                     $"COSE algorithm {cwt.CoseAlgorithm} ({algorithm}) cannot be verified with {key.GetType().Name} ({key.KeySize} bits). " +
@@ -721,8 +703,15 @@ internal sealed class CwtTokenHandler : TokenHandler
     }
 
     // COSE binds each algorithm to one key type and parameter set (RFC 9053, RFC 9864, RFC 8230, RFC 8812, RFC 9964).
-    private static bool IsCompatibleKey(string algorithm, SecurityKey key, int signatureLength)
+    private bool IsCompatibleKey(CwtSecurityToken token, SecurityKey key)
     {
+        var algorithm = token.Algorithm;
+        var signatureLength = token.Signature.Length;
+        CwtSigningAlgorithm? custom = null;
+        if (_algorithms is not null && _algorithms.TryGetValue(token.CoseAlgorithm, out custom)
+            && !custom.SupportsKey(key, signatureLength))
+            return false;
+
         // Only the configured provider knows the constraints of opaque custom key types.
         if (key is not (ECDsaSecurityKey or RsaSecurityKey or X509SecurityKey or JsonWebKey or MlDsaSecurityKey or SymmetricSecurityKey))
             return true;
@@ -738,7 +727,7 @@ internal sealed class CwtTokenHandler : TokenHandler
             SecurityAlgorithms.MlDsa44 => HasMlDsaAlgorithm(key, algorithm, MLDsaAlgorithm.MLDsa44),
             SecurityAlgorithms.MlDsa65 => HasMlDsaAlgorithm(key, algorithm, MLDsaAlgorithm.MLDsa65),
             SecurityAlgorithms.MlDsa87 => HasMlDsaAlgorithm(key, algorithm, MLDsaAlgorithm.MLDsa87),
-            _ => false,
+            _ => custom is not null && key is not (SymmetricSecurityKey or JsonWebKey { Kty: JsonWebAlgorithmsKeyTypes.Octet }),
         };
     }
 

@@ -9,7 +9,7 @@
   </PropertyGroup>
   <!-- These fixtures use modern EC, certificate generation and signature format APIs. -->
   <ItemGroup Condition="'$(TargetFrameworkIdentifier)' == '.NETFramework'">
-    <Compile Remove="CwtJwtParityTests.cs;CwtSignatureValidationTests.cs;CwtTokenHandlerTests.cs;CwtValidationPolicyTests.cs" />
+    <Compile Remove="CwtJwtParityTests.cs;CwtSignatureValidationTests.cs;CwtTokenHandlerTests.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.Cose" Version="$(SystemSecurityCryptographyCoseVersion)" />

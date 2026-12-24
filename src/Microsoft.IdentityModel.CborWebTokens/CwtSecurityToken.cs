@@ -25,6 +25,8 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
         {
             EncodedToken = encodedToken;
             ProtectedHeaders = envelope.ProtectedHeaders;
+            UnprotectedHeaders = envelope.UnprotectedHeaders;
+            HasAdditionalHeaders = envelope.HasAdditionalHeaders;
             Payload = envelope.Payload;
             Signature = envelope.Signature;
             _claims = claims;
@@ -42,6 +44,8 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
         /// <summary>Gets the normalized claim names, without authenticating the token.</summary>
         public IEnumerable<string> ClaimNames => _claims.Keys;
         internal ReadOnlyMemory<byte> ProtectedHeaders { get; }
+        internal ReadOnlyMemory<byte> UnprotectedHeaders { get; }
+        internal bool HasAdditionalHeaders { get; }
         internal ReadOnlyMemory<byte> Payload { get; }
         internal ReadOnlyMemory<byte> Signature { get; }
         internal int CoseAlgorithm { get; }
@@ -277,8 +281,12 @@ namespace Microsoft.IdentityModel.CborWebTokens.Experimental
             => Read(encodedToken, maximumDepth, null);
 
         internal static CwtSecurityToken Read(string encodedToken, int maximumDepth, CwtClaimMapper? mapper)
+            => Read(encodedToken, maximumDepth, mapper, null);
+
+        internal static CwtSecurityToken Read(string encodedToken, int maximumDepth, CwtClaimMapper? mapper,
+            IReadOnlyDictionary<int, CwtSigningAlgorithm>? algorithms)
         {
-            var envelope = CoseSign1Reader.Read(encodedToken);
+            var envelope = CoseSign1Reader.Read(encodedToken, algorithms);
             var depth = CoseSign1Reader.MeasureDepth(envelope.Payload, maximumDepth);
             var claims = MicrosoftCwtClaimsProfile.ReadClaims(envelope.Payload, out var signatureStart, mapper);
             return new CwtSecurityToken(encodedToken, envelope, claims)

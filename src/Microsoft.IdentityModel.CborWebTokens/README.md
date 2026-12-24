@@ -56,8 +56,12 @@ The profile requires protected alg, embedded claims, empty external AAD, integer
 claim set. The optional protected `typ` header (label 16) accepts nonempty text or an unsigned
 16-bit content format. For `ValidTypes`, `TypeValidator` and `TokenValidationResult.TokenType`,
 61 maps to `application/cwt`, other numbers to decimal strings, and text stays unchanged.
-The type validator can override the result. Unsupported headers,
-duplicate headers, and missing alg are rejected.
+The type validator can override the result. The token preserves the original CBOR maps
+separately in `ProtectedHeaders` and `UnprotectedHeaders`. Only the protected map is signed.
+Additional non-critical headers are not interpreted. Consumers can restrict them using
+`HasAdditionalHeaders`. Duplicate labels, including across maps, are rejected. A protected
+`crit` array must be nonempty and reference distinct, present, understood protected
+headers (`alg`, `kid`, `typ`). Unsupported critical labels fail validation.
 Maps and arrays must have a definite length. Before the claims are converted, one pass over the payload
 rejects nesting deeper than `CwtTokenHandler.MaximumDepth` (default 32; the claims map is depth 1) and any
 array or map that declares more entries than the remaining input can hold, so no allocation follows such a count.
@@ -99,13 +103,19 @@ Each COSE algorithm label maps to the IdentityModel algorithm with the same mean
   - HS256/384/512: COSE uses COSE_Mac0 (tag 17) for HMAC. COSE_Mac0 and HMAC labels 4–7 are rejected.
   - The composite ML-DSA algorithms: no COSE label is registered.
   - `none` and the encryption algorithms: COSE_Sign1 cannot carry them.
-- EdDSA (-8, Ed25519 -19) is not an IdentityModel signing algorithm and is rejected.
+- EdDSA (-8, Ed25519 -19) has no built-in mapping.
 - ML-DSA uses the empty context required by RFC 9964, not prehashed ML-DSA.
+
+Before use, `RegisterSigningAlgorithm` can associate an additional COSE identifier with
+a provider algorithm name, a signature-length predicate and a key/length predicate.
+Registration is local to the handler. It does not replace built-in identifiers or
+bypass `CryptoProviderFactory`, `ValidAlgorithms` or `AlgorithmValidator`. A handler
+validating a parsed token must also have a matching registration.
 
 ## Signing keys
 
 The optional kid is a non-empty byte string in either the protected or unprotected map,
-never both. No other unprotected header is accepted. It is only a hint, not proof of identity.
+never both. It is only a hint, not proof of identity.
 The handler compares its base64url encoding with
 `SecurityKey.KeyId`. This agrees with Entra: the JWKS `kid` is the base64url of the certificate thumbprint,
 and the COSE kid contains the raw thumbprint bytes. RFC 9052 does not define a JWK-to-COSE kid mapping.
@@ -134,29 +144,11 @@ applies the algorithm policy, gets a verification provider, verifies the origina
 and releases the provider. Signature telemetry reports `SigningKeyNotFound`, `AlgorithmNotSupported`,
 `SignatureProviderCreationFailed` or `SignatureVerificationFailed`, as for JWT.
 
-## Issuer-bound policy
-
-`CwtValidationPolicy` binds one issuer to its signing keys and audiences:
-
-```csharp
-var policy = new CwtValidationPolicy(issuer, new[] { audience }, configurationManager);
-var result = await new CwtTokenHandler().ValidateTokenAsync(token, policy);
-```
-
-- The token `iss` must equal `Issuer` (ordinal). Another issuer fails before metadata retrieval.
-- With static keys, only `SigningKeys` can verify the signature.
-- With a configuration manager, a configuration is used only when its `Issuer` equals the policy issuer.
-  The keys come only from that configuration. A current, refreshed or last-known-good configuration
-  that names another issuer is not used. Refresh and last-known-good recovery otherwise operate as below.
-- The policy has no issuer list, issuer callbacks or key resolvers, so it cannot accept other issuers or keys.
-- Lifetime validation has no clock skew, so a replay cache keeps each entry for the full time that the token is valid.
-- The result is a `TokenValidationResult`, as for `TokenValidationParameters`.
-
-`TokenValidationParameters` remain supported for JWT parity and for multi-tenant issuers, for example
-with `AadIssuerValidator`. With `TokenValidationParameters`, as for JWT, `ValidIssuer` and the configuration
-keys are independent: a key from the configuration can verify a token whose issuer matches `ValidIssuer`.
-
 ## Metadata and issuer policy
+
+Use `TokenValidationParameters` as for JWT. Configure trusted issuers and signing keys together:
+`ValidIssuer` alone does not bind a key to that issuer. Use issuer and signing-key validators
+when multiple issuers share a configuration.
 
 When `TokenValidationParameters.ConfigurationManager` is set, the handler uses the JWT sequence:
 
@@ -223,7 +215,7 @@ return a CWT. Built-in verification covers the resulting token's original bytes 
 delegates replace built-in signature verification and must return the same encoded CWT
 they verified. Replay registration follows all required proofs.
 
-`CwtValidationPolicy` uses exact, case-sensitive audience matching. `TokenValidationParameters`
+`TokenValidationParameters`
 honors the same case and trailing-slash options as JWT. For exact matching, set both
 `IgnoreTrailingSlashWhenValidatingAudience` and `IgnoreCaseWhenValidatingAudience` to false.
 

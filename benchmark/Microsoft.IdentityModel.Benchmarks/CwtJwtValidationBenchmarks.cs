@@ -18,7 +18,7 @@ using Microsoft.IdentityModel.Tokens;
 namespace Microsoft.IdentityModel.Benchmarks
 {
     // JWT and CWT with the same claims, key, algorithm and TokenValidationParameters.
-    // Steady state uses warm metadata and reused keys, with TokenValidationParameters and with CwtValidationPolicy.
+    // Steady state uses warm metadata and reused keys with TokenValidationParameters.
     // Rollover measures one refresh and a retry with new metadata per validation. LastKnownGood measures one refresh that
     // returns the same metadata, then a retry with the last-known-good configuration.
     // To run: dotnet run -c Release -f net10.0 --filter *CwtJwtValidationBenchmarks*
@@ -48,7 +48,6 @@ namespace Microsoft.IdentityModel.Benchmarks
         private TokenValidationParameters _steadyState;
         private TokenValidationParameters _rollover;
         private TokenValidationParameters _lastKnownGood;
-        private CwtValidationPolicy _policy;
 
         // Algorithm, with the RSA modulus size where it applies. ML-DSA needs platform support (MLDsa.IsSupported).
         [Params("ES256", "ES384", "RS256-2048", "RS256-4096", "PS256-2048", "PS256-4096", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87")]
@@ -119,14 +118,12 @@ namespace Microsoft.IdentityModel.Benchmarks
             _steadyState = Parameters(new StaticConfigurationManager(current));
             _rollover = Parameters(new RolloverConfigurationManager(Metadata(), current));
             _lastKnownGood = Parameters(new StaticConfigurationManager(Metadata()) { LastKnownGoodConfiguration = current });
-            _policy = new CwtValidationPolicy(Issuer, new[] { Audience }, new StaticConfigurationManager(current));
 
             Console.WriteLine(
                 $"// Encoded size, {Key}, {GroupCount} groups: JWT {Encoding.ASCII.GetByteCount(_jwt)} bytes, " +
                 $"CWT {Encoding.ASCII.GetByteCount(_cwt)} bytes base64url, {Base64UrlEncoder.DecodeBytes(_cwt).Length} bytes binary.");
 
             if (!Jwt_SteadyState().GetAwaiter().GetResult() || !Cwt_SteadyState().GetAwaiter().GetResult()
-                || !Cwt_Policy_SteadyState().GetAwaiter().GetResult()
                 || !Jwt_Rollover().GetAwaiter().GetResult() || !Cwt_Rollover().GetAwaiter().GetResult()
                 || !Jwt_LastKnownGood().GetAwaiter().GetResult() || !Cwt_LastKnownGood().GetAwaiter().GetResult())
                 throw new InvalidOperationException("A benchmark token does not validate.");
@@ -146,9 +143,6 @@ namespace Microsoft.IdentityModel.Benchmarks
 
         [BenchmarkCategory("SteadyState"), Benchmark]
         public async Task<bool> Cwt_SteadyState() => Check(await _cwtHandler.ValidateTokenAsync(_cwt, _steadyState).ConfigureAwait(false));
-
-        [BenchmarkCategory("SteadyState"), Benchmark]
-        public async Task<bool> Cwt_Policy_SteadyState() => Check(await _cwtHandler.ValidateTokenAsync(_cwt, _policy).ConfigureAwait(false));
 
         [BenchmarkCategory("Rollover"), Benchmark]
         public async Task<bool> Jwt_Rollover() => Check(await _jwtHandler.ValidateTokenAsync(_jwt, _rollover).ConfigureAwait(false));

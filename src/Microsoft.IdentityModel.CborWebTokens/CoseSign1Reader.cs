@@ -3,6 +3,7 @@
 
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 #if NET9_0_OR_GREATER
 using System.Buffers;
 using System.Buffers.Text;
@@ -26,7 +27,16 @@ internal static class CoseSign1Reader
 
         internal Envelope(ReadOnlyMemory<byte> protectedHeaders, ReadOnlyMemory<byte> payload, ReadOnlyMemory<byte> signature,
             string algorithm, int coseAlgorithm, string keyId, object? type, bool hasProtectedKeyId)
+            : this(protectedHeaders, payload, signature, algorithm, coseAlgorithm, keyId, type, hasProtectedKeyId, default, false)
         {
+        }
+
+        internal Envelope(ReadOnlyMemory<byte> protectedHeaders, ReadOnlyMemory<byte> payload, ReadOnlyMemory<byte> signature,
+            string algorithm, int coseAlgorithm, string keyId, object? type, bool hasProtectedKeyId,
+            ReadOnlyMemory<byte> unprotectedHeaders, bool hasAdditionalHeaders)
+        {
+            UnprotectedHeaders = unprotectedHeaders;
+            HasAdditionalHeaders = hasAdditionalHeaders;
             HasProtectedKeyId = hasProtectedKeyId;
             Type = type;
             ProtectedHeaders = protectedHeaders;
@@ -39,6 +49,8 @@ internal static class CoseSign1Reader
 
         // Slices of the original COSE bytes.
         internal ReadOnlyMemory<byte> ProtectedHeaders { get; }
+        internal ReadOnlyMemory<byte> UnprotectedHeaders { get; }
+        internal bool HasAdditionalHeaders { get; }
         internal ReadOnlyMemory<byte> Payload { get; }
         internal ReadOnlyMemory<byte> Signature { get; }
         internal string Algorithm { get; }
@@ -50,6 +62,9 @@ internal static class CoseSign1Reader
 
     // The caller applies the size limit (TokenHandler.MaximumTokenSizeInBytes) before it calls this method.
     internal static Envelope Read(string encodedToken)
+        => Read(encodedToken, null);
+
+    internal static Envelope Read(string encodedToken, IReadOnlyDictionary<int, CwtSigningAlgorithm>? algorithms)
     {
         var bytes = DecodeCanonicalBase64Url(encodedToken);
         var reader = new CborReader(bytes, CborConformanceMode.Strict);
@@ -70,27 +85,35 @@ internal static class CoseSign1Reader
         }
 
         var protectedHeaders = reader.ReadDefiniteLengthByteString();
-        var (algorithm, coseAlgorithm, keyId, type) = ReadProtectedHeaders(protectedHeaders);
-        var hasProtectedKeyId = keyId.Length != 0;
-        var unprotectedCount = reader.ReadStartMap();
-        if (unprotectedCount != 0)
+        var headers = new HeaderState();
+        var protectedReader = new CborReader(protectedHeaders, CborConformanceMode.Strict);
+        headers.ReadMap(protectedReader, isProtected: true);
+        RequireEnd(protectedReader);
+        var coseAlgorithm = headers.Algorithm ?? throw new FormatException("Protected alg is required.");
+        var algorithm = MapCoseAlgorithm(coseAlgorithm);
+        CwtSigningAlgorithm? custom = null;
+        if (algorithm is null)
         {
-            if (unprotectedCount != 1 || reader.ReadInt32() != 4 || hasProtectedKeyId)
-                throw new FormatException("Only a kid not already present in protected headers is allowed.");
-            keyId = ReadKeyId(reader);
+            if (algorithms is null || !algorithms.TryGetValue(coseAlgorithm, out custom))
+                throw new FormatException("Unsupported COSE algorithm.");
+            algorithm = custom.Name;
         }
 
-        reader.ReadEndMap();
+        var hasProtectedKeyId = headers.KeyId is not null;
+        var start = bytes.Length - reader.BytesRemaining;
+        headers.ReadMap(reader, isProtected: false);
+        var unprotectedHeaders = bytes.AsMemory(start, bytes.Length - reader.BytesRemaining - start);
         var payload = reader.ReadDefiniteLengthByteString();
         var signature = reader.ReadDefiniteLengthByteString();
-        if (!IsValidSignatureLength(algorithm, signature.Length))
+        if (signature.IsEmpty || !(custom?.IsValidLength(signature.Length) ?? IsValidSignatureLength(algorithm, signature.Length)))
         {
             throw new FormatException("Signature length does not match the supported CWT signing profile.");
         }
 
         reader.ReadEndArray();
         RequireEnd(reader);
-        return new Envelope(protectedHeaders, payload, signature, algorithm, coseAlgorithm, keyId, type, hasProtectedKeyId);
+        return new Envelope(protectedHeaders, payload, signature, algorithm, coseAlgorithm, headers.KeyId ?? string.Empty,
+            headers.Type, hasProtectedKeyId, unprotectedHeaders, headers.HasAdditionalHeaders);
     }
 
     // Accepts only the unpadded base64url form that re-encodes to the same text.
@@ -202,7 +225,7 @@ internal static class CoseSign1Reader
     // IANA COSE Algorithms registry: RFC 8812 (RS*), RFC 8230 (PS*), RFC 9053 (ES*), RFC 9864 (ESP*), RFC 9964 (ML-DSA).
     // ES256/384/512 (-7/-35/-36) and ESP256/384/512 (-9/-51/-52) map to the same JOSE algorithm;
     // the handler requires the matching curve for both, so the fully specified meaning applies to each.
-    private static string MapCoseAlgorithm(int label) => label switch
+    internal static string? MapCoseAlgorithm(int label) => label switch
     {
         -7 or -9 => SecurityAlgorithms.EcdsaSha256,
         -35 or -51 => SecurityAlgorithms.EcdsaSha384,
@@ -217,64 +240,86 @@ internal static class CoseSign1Reader
         -49 => SecurityAlgorithms.MlDsa65,
         -50 => SecurityAlgorithms.MlDsa87,
         >= 4 and <= 7 => throw new FormatException("COSE HMAC algorithms require COSE_Mac0, which is not supported."),
-        _ => throw new FormatException("Unsupported COSE algorithm."),
+        _ => null,
     };
 
-    private static (string Algorithm, int CoseAlgorithm, string KeyId, object? Type) ReadProtectedHeaders(ReadOnlyMemory<byte> bytes)
+    private struct HeaderState
     {
-        var reader = new CborReader(bytes, CborConformanceMode.Strict);
-        var count = reader.ReadStartMap();
-        if (count is not (1 or 2 or 3))
+        private HashSet<object>? _additionalLabels;
+        private HashSet<int>? _critical;
+        internal int? Algorithm;
+        internal string? KeyId;
+        internal object? Type;
+        internal bool HasAdditionalHeaders => _additionalLabels is not null || _critical is not null;
+
+        internal void ReadMap(CborReader reader, bool isProtected)
         {
-            throw new FormatException("Expected protected alg and optional kid and typ.");
+            var count = reader.ReadStartMap() ?? throw new FormatException("Expected a definite COSE header map.");
+            for (var i = 0; i < count; i++)
+            {
+                if (reader.PeekState() == CborReaderState.TextString)
+                {
+                    ReadAdditional(reader.ReadTextString(), reader);
+                    continue;
+                }
+
+                var label = reader.ReadInt64();
+                switch (label)
+                {
+                    case 1 when isProtected && Algorithm is null:
+                        Algorithm = reader.ReadInt32();
+                        break;
+                    case 2 when isProtected && _critical is null:
+                        ReadCritical(reader);
+                        break;
+                    case 4 when KeyId is null:
+                        KeyId = ReadKeyId(reader);
+                        break;
+                    case 16 when isProtected && Type is null:
+                        Type = reader.PeekState() switch
+                        {
+                            CborReaderState.UnsignedInteger => checked((ushort)reader.ReadUInt32()),
+                            CborReaderState.TextString => reader.ReadTextString(),
+                            _ => throw new FormatException("Expected a COSE media type or content format."),
+                        };
+                        if (Type is string text && string.IsNullOrWhiteSpace(text))
+                            throw new FormatException("The protected typ must not be empty.");
+                        break;
+                    case 1 or 2 or 4 or 16:
+                        throw new FormatException("Duplicate or incorrectly placed COSE header.");
+                    default:
+                        ReadAdditional(label, reader);
+                        break;
+                }
+            }
+            reader.ReadEndMap();
+
+            if (isProtected && _critical is not null
+                && ((_critical.Contains(4) && KeyId is null) || (_critical.Contains(16) && Type is null)))
+                throw new FormatException("A critical header is missing from the protected map.");
         }
 
-        var labels = 0;
-        string algorithm = string.Empty;
-        int coseAlgorithm = 0;
-        string keyId = string.Empty;
-        object? type = null;
-        for (var i = 0; i < count; i++)
+        private void ReadCritical(CborReader reader)
         {
-            var label = reader.ReadInt32();
-            // Only alg (1), kid (4) and typ (16) are accepted; the switch below rejects other labels.
-            var flag = label switch { 1 => 1, 4 => 2, 16 => 4, _ => 0 };
-            if ((labels & flag) != 0)
+            var count = reader.ReadStartArray();
+            if (count is null or 0)
+                throw new FormatException("Expected a nonempty critical header array.");
+            _critical = new HashSet<int>();
+            for (var i = 0; i < count; i++)
             {
+                var label = reader.ReadInt32();
+                if (label is not (1 or 4 or 16) || !_critical.Add(label))
+                    throw new FormatException("Unsupported or duplicate critical COSE header.");
+            }
+            reader.ReadEndArray();
+        }
+
+        private void ReadAdditional(object label, CborReader reader)
+        {
+            if (!(_additionalLabels ??= new HashSet<object>()).Add(label))
                 throw new FormatException("Duplicate COSE header label.");
-            }
-
-            labels |= flag;
-
-            switch (label)
-            {
-                case 1:
-                    coseAlgorithm = reader.ReadInt32();
-                    algorithm = MapCoseAlgorithm(coseAlgorithm);
-                    break;
-                case 4:
-                    keyId = ReadKeyId(reader);
-                    break;
-                case 16:
-                    type = reader.PeekState() switch
-                    {
-                        CborReaderState.UnsignedInteger => checked((ushort)reader.ReadUInt32()),
-                        CborReaderState.TextString => reader.ReadTextString(),
-                        _ => throw new FormatException("Expected a COSE media type or content format."),
-                    };
-                    if (type is string text && string.IsNullOrWhiteSpace(text))
-                        throw new FormatException("The protected typ must not be empty.");
-                    break;
-                default:
-                    throw new FormatException("Unsupported COSE algorithm or header.");
-            }
+            RequireBoundedStructure(reader.ReadEncodedValue(), CwtSecurityToken.DefaultMaximumDepth);
         }
-
-        reader.ReadEndMap();
-        RequireEnd(reader);
-        if ((labels & 1) == 0)
-            throw new FormatException("Protected alg is required.");
-        return (algorithm, coseAlgorithm, keyId, type);
     }
 
     private static string ReadKeyId(CborReader reader)
