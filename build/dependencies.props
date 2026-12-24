@@ -48,7 +48,7 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net6.0'">
-    <SystemFormatsCborVersion>8.0.0</SystemFormatsCborVersion>
+    <SystemFormatsCborVersion>8.0.2</SystemFormatsCborVersion>
     <MicrosoftExtensionsLoggingAbstractionsVersion>6.0.0</MicrosoftExtensionsLoggingAbstractionsVersion>
   </PropertyGroup>
 

@@ -35,7 +35,7 @@
   </PropertyGroup>
   
   <PropertyGroup Condition="'$(TargetFramework)' == 'net6.0'">
-    <SystemSecurityCryptographyCoseVersion>8.0.0</SystemSecurityCryptographyCoseVersion>
+    <SystemSecurityCryptographyCoseVersion>8.0.2</SystemSecurityCryptographyCoseVersion>
     <MicrosoftExtensionsTimeProviderTestingVersion>8.10.0</MicrosoftExtensionsTimeProviderTestingVersion>
   </PropertyGroup>
 </Project>
