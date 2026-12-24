@@ -445,5 +445,25 @@ namespace Microsoft.IdentityModel.Tokens
             // if we don't know the algorithm, report 2K twice as big as any known algorithm.
             _ => 2048,
         };
+
+        /// <summary>
+        /// Returns the maximum size in bytes for a signature created with the algorithm and key.
+        /// An RSA signature is as long as the key, whatever the hash algorithm is.
+        /// </summary>
+        /// <param name="algorithm">The security algorithm to find the maximum size.</param>
+        /// <param name="key">The <see cref="SecurityKey"/> that will create the signature.</param>
+        /// <returns>The size for the algorithm, or the size of the key if it is an RSA algorithm and the key is larger.</returns>
+        internal static int GetMaxByteCount(string algorithm, SecurityKey key)
+        {
+            int maxByteCount = GetMaxByteCount(algorithm);
+            if (!RsaSigningAlgorithms.Contains(algorithm) && !RsaPssSigningAlgorithms.Contains(algorithm))
+                return maxByteCount;
+
+            // The certificate has a key type that is not supported and has no KeySize, creating the SignatureProvider will fail.
+            if (key is X509SecurityKey { PublicKey: null })
+                return maxByteCount;
+
+            return Math.Max(maxByteCount, (key.KeySize + 7) / 8);
+        }
     }
 }
