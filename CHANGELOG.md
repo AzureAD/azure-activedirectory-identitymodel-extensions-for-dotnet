@@ -26,6 +26,7 @@ See the [releases](https://github.com/AzureAD/azure-activedirectory-identitymode
 9.0.0
 ====
 ## New Features
+- Preview 1 introduces non-throwing JWT and SAML validation through `IResultBasedValidation`. The [migration guide](./docs/9.0-preview-1.md) shows how to adopt the new model: configure `ValidationParameters`, handle `ValidationResult<ValidatedToken, ValidationError>`, and migrate custom validators.
 - Add `SignedHttpRequestValidationParameters.UseCaseSensitivePClaimComparison` to configure Signed HTTP Request `p` claim path comparison per validation. The default is case-sensitive; set the property to `false` for case-insensitive comparison. The previous `Switch.Microsoft.IdentityModel.SignedHttpRequest.UseCaseSensitivePClaimComparison` AppContext key is no longer honored. Applications upgrading from 8.22.0 that set the key to `false` must set this property to `false` instead. See [PR #3569](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/pull/3569).
 
 ## Documentation
