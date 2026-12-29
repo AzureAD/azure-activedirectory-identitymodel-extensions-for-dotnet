@@ -52,5 +52,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         internal const string IDX14310 = "IDX14310: JWE authentication tag is missing.";
         internal const string IDX14311 = "IDX14311: Unable to decode the authentication tag as a Base64Url encoded string.";
         internal const string IDX14312 = "IDX14312: Unable to decode the cipher text as a Base64Url encoded string.";
+
+        // secondary signature creation / validation
+        internal const string IDX14350 = "IDX14350: Secondary signing requires primary signing credentials, a secondary key ID and a signing algorithm.";
+        internal const string IDX14351 = "IDX14351: Secondary signature claims are reserved when secondary signing is enabled.";
+        internal const string IDX14352 = "IDX14352: Secondary signature validation failed: {0}";
+        internal const string IDX14353 = "IDX14353: The secondary signature destination was too small.";
     }
 }

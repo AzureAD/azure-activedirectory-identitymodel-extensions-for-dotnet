@@ -99,6 +99,15 @@ namespace Microsoft.IdentityModel.Xml
             streamWriter.WriteTo(writer, _excludedElement, _excludedElementNamespace);
         }
 
+        internal bool HasElementInNamespace(string namespaceUri)
+        {
+            foreach (XmlToken token in _xmlTokens)
+                if (token.NodeType == XmlNodeType.Element && token.Namespace == namespaceUri)
+                    return true;
+
+            return false;
+        }
+
         internal ReadOnlyCollection<XmlToken> XmlTokens => _xmlTokens.AsReadOnly();
     }
 }

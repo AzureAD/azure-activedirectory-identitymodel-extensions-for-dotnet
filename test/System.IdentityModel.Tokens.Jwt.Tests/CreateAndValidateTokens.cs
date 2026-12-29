@@ -317,6 +317,7 @@ namespace System.IdentityModel.Tokens.Jwt.Tests
         public static TheoryData<JwtTheoryData> RoundTripTokensUsingCacheTheoryData()
         {
             var theoryData = new TheoryData<JwtTheoryData>();
+            var now = DateTime.UtcNow;
             var handler = new JwtSecurityTokenHandler();
             var asymmetricSecurityTokenDescriptor = Default.AsymmetricSignSecurityTokenDescriptor(null);
 
@@ -337,7 +338,12 @@ namespace System.IdentityModel.Tokens.Jwt.Tests
             theoryData.Add(new JwtTheoryData
             {
                 TestId = "RoundTripUsingCache2",
-                TokenDescriptor = new SecurityTokenDescriptor(),
+                TokenDescriptor = new SecurityTokenDescriptor
+                {
+                    IssuedAt = now,
+                    NotBefore = now,
+                    Expires = now.AddHours(1),
+                },
                 ValidationParameters = new TokenValidationParameters
                 {
                     CryptoProviderFactory = cryptorProviderFactory,
@@ -562,6 +568,7 @@ namespace System.IdentityModel.Tokens.Jwt.Tests
         {
             var theoryData = new TheoryData<JwtTheoryData>();
             var handler = new JwtSecurityTokenHandler();
+            var now = DateTime.UtcNow;
 
             theoryData.Add(new JwtTheoryData
             {
@@ -573,7 +580,12 @@ namespace System.IdentityModel.Tokens.Jwt.Tests
             theoryData.Add(new JwtTheoryData
             {
                 TestId = "Test2",
-                TokenDescriptor = new SecurityTokenDescriptor(),
+                TokenDescriptor = new SecurityTokenDescriptor
+                {
+                    IssuedAt = now,
+                    NotBefore = now,
+                    Expires = now.AddHours(1)
+                },
                 ValidationParameters = new TokenValidationParameters
                 {
                     RequireSignedTokens = false,

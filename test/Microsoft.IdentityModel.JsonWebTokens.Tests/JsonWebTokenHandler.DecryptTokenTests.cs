@@ -80,6 +80,38 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             // TODO what did this test do?
         }
 
+        [Theory]
+        [InlineData(null, SecurityAlgorithms.Aes128CbcHmacSha256, true)]
+        [InlineData(CompressionAlgorithms.Deflate, SecurityAlgorithms.Aes128CbcHmacSha256, true)]
+        [InlineData(null, SecurityAlgorithms.Aes256Gcm, false)]
+        [InlineData(CompressionAlgorithms.Deflate, CompressionAlgorithms.Deflate, false)]
+        public void DecryptToken_ValidatesContentEncryptionAlgorithm(
+            string compressionAlgorithm,
+            string allowedAlgorithm,
+            bool expectedSuccess)
+        {
+            var handler = new JsonWebTokenHandler();
+            string innerToken = handler.CreateToken(Default.PayloadString, Default.SymmetricSigningCredentials);
+            var token = new JsonWebToken(compressionAlgorithm is null
+                ? handler.EncryptToken(innerToken, Default.SymmetricEncryptingCredentials)
+                : handler.EncryptToken(innerToken, Default.SymmetricEncryptingCredentials, compressionAlgorithm));
+            ValidationParameters validationParameters = ValidationUtils.CreateValidationParameters(
+                algorithms: [allowedAlgorithm],
+                decryptionKeys: [Default.SymmetricEncryptingCredentials.Key]);
+
+            ValidationResult<string, ValidationError> result = handler.DecryptToken(
+                token,
+                validationParameters,
+                null,
+                new CallContext());
+
+            Assert.Equal(expectedSuccess, result.Succeeded);
+            if (expectedSuccess)
+                Assert.Equal(innerToken, result.Result);
+            else
+                Assert.Equal(ValidationFailureType.TokenDecryptionFailed.Name, result.Error.FailureType.Name);
+        }
+
         public static TheoryData<TokenDecryptingTheoryData> JsonWebTokenHandlerDecryptTokenTestCases
         {
             get

@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
-using Microsoft.IdentityModel.Abstractions;
 using Microsoft.IdentityModel.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.IdentityModel.Tokens.Experimental;
@@ -60,12 +59,15 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
             if (result.ContentEncryptionKeys == null || result.ContentEncryptionKeys.Count == 0)
             {
-                return new ValidationError(
+                ValidationError validationError = new(
                     new MessageDetail(
                         TokenLogMessages.IDX10609,
                         LogHelper.MarkAsSecurityArtifact(jwtToken, JwtTokenUtilities.SafeLogJwtToken)),
                     ValidationFailureType.TokenDecryptionFailed,
                     ValidationError.GetCurrentStackFrame());
+
+                LogHelper.LogExceptionMessage(validationError.GetException());
+                return validationError;
             }
 
             var decryptionParameters = CreateJwtTokenDecryptionParameters(jwtToken, result.ContentEncryptionKeys);
@@ -186,12 +188,9 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 #pragma warning restore IDE0055 // Fix formatting
                 }
 #pragma warning disable CA1031 // Do not catch general exception types
-                catch (Exception ex)
+                catch (Exception)
 #pragma warning restore CA1031 // Do not catch general exception types
                 {
-                    if (LogHelper.IsEnabled(EventLogLevel.Warning))
-                        LogHelper.LogWarning(ex.ToString());
-
                     // Use the placeholder key so the downstream code path is the
                     // same regardless of whether unwrap succeeded.
                     unwrappedKeys.Add(new SymmetricSecurityKey(fallbackCek));

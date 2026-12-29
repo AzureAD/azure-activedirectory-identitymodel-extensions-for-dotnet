@@ -146,11 +146,20 @@ namespace Microsoft.IdentityModel.Tokens.Saml
             }
 
             var currentConfiguration = await validationParameters.ConfigurationManager.GetBaseConfigurationAsync(CancellationToken.None).ConfigureAwait(false);
+            return PopulateValidationParametersWithConfiguration(validationParameters, currentConfiguration);
+        }
+
+        /// <summary>
+        /// Populates issuer and signing keys from an already retrieved configuration snapshot.
+        /// </summary>
+        internal static TokenValidationParameters PopulateValidationParametersWithConfiguration(
+            TokenValidationParameters validationParameters, BaseConfiguration configuration)
+        {
             var validationParametersCloned = validationParameters.Clone();
-            var issuers = new[] { currentConfiguration.Issuer };
+            var issuers = new[] { configuration.Issuer };
 
             validationParametersCloned.ValidIssuers = (validationParametersCloned.ValidIssuers == null ? issuers : validationParametersCloned.ValidIssuers.Concat(issuers));
-            validationParametersCloned.IssuerSigningKeys = (validationParametersCloned.IssuerSigningKeys == null ? currentConfiguration.SigningKeys : validationParametersCloned.IssuerSigningKeys.Concat(currentConfiguration.SigningKeys));
+            validationParametersCloned.IssuerSigningKeys = (validationParametersCloned.IssuerSigningKeys == null ? configuration.SigningKeys : validationParametersCloned.IssuerSigningKeys.Concat(configuration.SigningKeys));
             return validationParametersCloned;
         }
     }

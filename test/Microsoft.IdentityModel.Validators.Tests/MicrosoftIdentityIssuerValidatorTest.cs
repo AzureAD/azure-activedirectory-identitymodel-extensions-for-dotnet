@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
+using System.Net;
 using System.Net.Http;
 using System.Security.Claims;
 using System.Threading;
@@ -22,6 +23,9 @@ namespace Microsoft.IdentityModel.Validators.Tests
     public class MicrosoftIdentityIssuerValidatorTest
     {
         private readonly HttpClient _httpClient;
+
+        private const string OpenIdConfigurationPath = "/.well-known/openid-configuration";
+        private const string UnexpectedUrlMessagePrefix = "Unexpected URL in offline test: ";
 
         public MicrosoftIdentityIssuerValidatorTest()
         {
@@ -542,7 +546,7 @@ namespace Microsoft.IdentityModel.Validators.Tests
                 Issuer = ValidatorConstants.B2CIssuer
             });
 
-            var validator = new AadIssuerValidator(null, ValidatorConstants.B2CAuthority);
+            AadIssuerValidator validator = CreateIssuerValidatorWithConfigurationProvider(ValidatorConstants.B2CAuthority, _ => configurationManager);
 
             var tokenValidationParams = new TokenValidationParameters()
             {
@@ -952,37 +956,52 @@ namespace Microsoft.IdentityModel.Validators.Tests
         [InlineData(ProtocolVersion.V2, ProtocolVersion.V2)]
         public async Task Validate_CanFetchMetadataWithoutConfigurationProvider(ProtocolVersion authorityVersion, ProtocolVersion tokenVersion)
         {
+            const string tenantId = "d8d14ca6-f1fa-41c1-ae95-0db6258ec0a0";
+            const string tseAuthority = ValidatorConstants.AadInstance + "/" + tenantId;
+
             var tokenIssuerProvider = (ProtocolVersion version) =>
             {
                 if (version == ProtocolVersion.V11)
-                    return ValidatorConstants.AadIssuerV11PPE;
+                    return tseAuthority + "/v1.1";
 
                 if (version == ProtocolVersion.V2)
-                    return ValidatorConstants.AadIssuerPPE;
+                    return tseAuthority + "/v2.0";
 
-                return ValidatorConstants.V1IssuerPPE;
+                return "https://sts.windows.net/" + tenantId + "/";
             };
 
             var authorityUrlProvider = (ProtocolVersion version) =>
             {
                 if (version == ProtocolVersion.V11)
-                    return ValidatorConstants.AuthorityCommonTenantWithV11PPE;
+                    return tseAuthority + "/v1.1";
 
                 if (version == ProtocolVersion.V2)
-                    return ValidatorConstants.AuthorityCommonTenantWithV2PPE;
+                    return tseAuthority + "/v2.0";
 
-                return ValidatorConstants.AuthorityV1PPE;
+                return tseAuthority;
             };
 
             var context = new CompareContext();
-            var tidClaim = new Claim(ValidatorConstants.ClaimNameTid, ValidatorConstants.TenantIdAsGuid);
+            var tidClaim = new Claim(ValidatorConstants.ClaimNameTid, tenantId);
 
             var issuer = tokenIssuerProvider(tokenVersion);
             var issClaim = new Claim(ValidatorConstants.ClaimNameIss, issuer);
             var jwtSecurityToken = new JwtSecurityToken(issuer: issuer, claims: new[] { issClaim, tidClaim });
 
             var authority = authorityUrlProvider(authorityVersion);
-            var validator = AadIssuerValidator.GetAadIssuerValidator(authority, _httpClient);
+            using var httpClient = new HttpClient(new DelegateHttpMessageHandler((request, _) =>
+            {
+                var requestPath = request.RequestUri?.AbsolutePath ?? string.Empty;
+                var metadataIssuer = requestPath.IndexOf("/v1.1/", StringComparison.Ordinal) >= 0
+                    ? tseAuthority + "/v1.1"
+                    : requestPath.IndexOf("/v2.0/", StringComparison.Ordinal) >= 0
+                        ? tseAuthority + "/v2.0"
+                        : "https://sts.windows.net/" + tenantId + "/";
+
+                return Task.FromResult(HttpResponseMessageUtils.CreateHttpResponseMessage(
+                    $"{{\"issuer\":\"{metadataIssuer}\"}}"));
+            }));
+            var validator = AadIssuerValidator.GetAadIssuerValidator(authority, httpClient);
 
             ValidationResult<ValidatedIssuer, IssuerValidationError> validationResult = await ValidateIssuerAsync(issuer, jwtSecurityToken, validator);
             var actualIssuer = validator.Validate(issuer, jwtSecurityToken, new TokenValidationParameters());
@@ -990,6 +1009,43 @@ namespace Microsoft.IdentityModel.Validators.Tests
             Assert.True(validationResult.Succeeded);
             IdentityComparer.AreEqual(issuer, validationResult.Result.Issuer, context);
             IdentityComparer.AreEqual(issuer, actualIssuer, context);
+            TestUtilities.AssertFailIfErrors(context);
+        }
+
+        [Fact]
+        public void Validate_WithoutConfigurationProvider_MetadataFetchForbidden_ThrowsIDX40001()
+        {
+            var context = new CompareContext();
+            var issuer = ValidatorConstants.AadIssuerPPE;
+            var authority = ValidatorConstants.AuthorityCommonTenantWithV2PPE;
+
+            var issClaim = new Claim(ValidatorConstants.ClaimNameIss, issuer);
+            var tidClaim = new Claim(ValidatorConstants.ClaimNameTid, ValidatorConstants.TenantIdAsGuid);
+            var jwtSecurityToken = new JwtSecurityToken(issuer: issuer, claims: new[] { issClaim, tidClaim });
+
+            // Retain deterministic coverage of the metadata-fetch failure that previously depended on PPE.
+            var handler = new DelegateHttpMessageHandler((request, ct) =>
+            {
+                string url = request.RequestUri.AbsoluteUri;
+
+                if (url.EndsWith(OpenIdConfigurationPath, StringComparison.OrdinalIgnoreCase))
+                    return Task.FromResult(HttpResponseMessageUtils.CreateHttpResponseMessage(string.Empty, HttpStatusCode.Forbidden));
+
+                throw new InvalidOperationException(UnexpectedUrlMessagePrefix + url);
+            });
+
+            using var mockHttpClient = new HttpClient(handler);
+            var validator = AadIssuerValidator.GetAadIssuerValidator(authority, mockHttpClient);
+
+            var expectedErrorMessage = string.Format(
+                CultureInfo.InvariantCulture,
+                LogMessages.IDX40001,
+                issuer);
+
+            var exception = Assert.Throws<SecurityTokenInvalidIssuerException>(() =>
+                validator.Validate(issuer, jwtSecurityToken, new TokenValidationParameters()));
+
+            IdentityComparer.AreEqual(expectedErrorMessage, exception.Message, context);
             TestUtilities.AssertFailIfErrors(context);
         }
 

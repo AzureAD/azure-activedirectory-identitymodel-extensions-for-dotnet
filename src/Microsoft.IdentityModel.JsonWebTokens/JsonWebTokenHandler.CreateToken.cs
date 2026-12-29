@@ -178,6 +178,9 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                         setdefaultTimesOnTokenCreation,
                         tokenLifetimeInMinutes);
 
+                    if (tokenDescriptor.SecondarySigningCredentials is not null)
+                        AddSecondarySignature(utf8ByteMemoryStream, headerLength, writer, tokenDescriptor);
+
                     // mark end of payload
                     int payloadEnd = (int)utf8ByteMemoryStream.Length;
                     int signatureSize = 0;
@@ -1392,11 +1395,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                         }
 #pragma warning restore IDE0055 // Fix formatting
                     }
-                    catch (Exception ex)
+                    catch (Exception)
                     {
-                        if (LogHelper.IsEnabled(EventLogLevel.Warning))
-                            LogHelper.LogWarning(ex.ToString());
-
                         // Use the placeholder key so the downstream code path is the
                         // same regardless of whether unwrap succeeded.
                         unwrappedKeys.Add(new SymmetricSecurityKey(fallbackCek));

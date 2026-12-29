@@ -1,0 +1,1 @@
+const System.IdentityModel.Tokens.Jwt.LogMessages.IDX12743 = "IDX12743: JwtSecurityTokenHandler does not support '{0}'. Use JsonWebTokenHandler for secondary signatures." -> string

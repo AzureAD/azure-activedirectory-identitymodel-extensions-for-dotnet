@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Security.Cryptography;
 using Microsoft.IdentityModel.TestUtils;
 using Xunit;
 
@@ -13,6 +14,130 @@ namespace Microsoft.IdentityModel.Tokens.Tests
 {
     public class EcdhEsTests
     {
+        [Theory]
+        [InlineData("1.2.840.10045.3.1.7", "1.3.132.0.34")]
+        [InlineData("1.2.840.10045.3.1.7", "1.3.132.0.35")]
+        [InlineData("1.3.132.0.34", "1.3.132.0.35")]
+        public void Constructor_RejectsMismatchedNamedCurves(string privateCurveOid, string publicCurveOid)
+        {
+            // Arrange
+            using ECDsa privateKey = ECDsa.Create(ECCurve.CreateFromValue(privateCurveOid));
+            using ECDsa publicKey = ECDsa.Create(ECCurve.CreateFromValue(publicCurveOid));
+
+            // Act
+            ArgumentException exception = Assert.Throws<ArgumentException>(() => new EcdhKeyExchangeProvider(
+                new ECDsaSecurityKey(privateKey),
+                new ECDsaSecurityKey(publicKey),
+                SecurityAlgorithms.EcdhEsA256kw,
+                SecurityAlgorithms.Aes128CbcHmacSha256));
+
+            // Assert
+            Assert.Equal("privateKey", exception.ParamName);
+            Assert.Contains("IDX11000:", exception.Message);
+            Assert.Contains(privateCurveOid, exception.Message);
+            Assert.Contains(publicCurveOid, exception.Message);
+            Assert.DoesNotContain(typeof(ECCurve).FullName, exception.Message);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Constructor_MatchingNamedCurves_DerivesMatchingKeys(bool shareCurveInstance)
+        {
+            // Arrange
+            using ECDsa sender = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using ECDsa recipient = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            ECParameters senderParameters = sender.ExportParameters(true);
+            ECParameters recipientParameters = recipient.ExportParameters(true);
+            if (shareCurveInstance)
+                recipientParameters.Curve = senderParameters.Curve;
+
+            // Act & Assert
+            AssertMatchingDerivedKeys(senderParameters, recipientParameters);
+        }
+
+        [Fact]
+        public void Constructor_NameOnlyAndOidNamedCurves_DerivesMatchingKeys()
+        {
+            // Arrange
+            using ECDsa sender = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using ECDsa recipient = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            ECParameters senderParameters = sender.ExportParameters(true);
+            ECParameters recipientParameters = recipient.ExportParameters(true);
+            recipientParameters.Curve = ECCurve.CreateFromOid(new Oid(null, "nistP256"));
+
+            // Act & Assert
+            AssertMatchingDerivedKeys(senderParameters, recipientParameters);
+        }
+
+        [Fact]
+        public void Constructor_MatchingExplicitCurves_DerivesMatchingKeys()
+        {
+            // Arrange
+            using ECDsa sender = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using ECDsa recipient = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            ECParameters senderParameters = sender.ExportExplicitParameters(true);
+            ECParameters recipientParameters = recipient.ExportExplicitParameters(true);
+            recipientParameters.Curve = senderParameters.Curve;
+
+            // Act & Assert
+            AssertMatchingDerivedKeys(senderParameters, recipientParameters);
+        }
+
+        [Fact]
+        public void Constructor_NamedAndExplicitCurves_DerivesMatchingKeys()
+        {
+            // Arrange
+            using ECDsa sender = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using ECDsa recipient = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+            // Act & Assert
+            AssertMatchingDerivedKeys(sender.ExportParameters(true), recipient.ExportExplicitParameters(true));
+        }
+
+        private static void AssertMatchingDerivedKeys(ECParameters senderParameters, ECParameters recipientParameters)
+        {
+            using var sender = new ECDsaWithParameters(senderParameters);
+            using var recipient = new ECDsaWithParameters(recipientParameters);
+            var senderProvider = new EcdhKeyExchangeProvider(
+                new ECDsaSecurityKey(sender),
+                new ECDsaSecurityKey(recipient),
+                SecurityAlgorithms.EcdhEsA256kw,
+                SecurityAlgorithms.Aes128CbcHmacSha256);
+            var recipientProvider = new EcdhKeyExchangeProvider(
+                new ECDsaSecurityKey(recipient),
+                new ECDsaSecurityKey(sender),
+                SecurityAlgorithms.EcdhEsA256kw,
+                SecurityAlgorithms.Aes128CbcHmacSha256);
+
+            Assert.Equal(
+                ((SymmetricSecurityKey)senderProvider.GenerateKdf()).Key,
+                ((SymmetricSecurityKey)recipientProvider.GenerateKdf()).Key);
+        }
+
+        private sealed class ECDsaWithParameters : ECDsa
+        {
+            private readonly ECParameters _parameters;
+
+            public ECDsaWithParameters(ECParameters parameters)
+            {
+                _parameters = parameters;
+            }
+
+            public override ECParameters ExportParameters(bool includePrivateParameters)
+            {
+                ECParameters parameters = _parameters;
+                if (!includePrivateParameters)
+                    parameters.D = null;
+
+                return parameters;
+            }
+
+            public override byte[] SignHash(byte[] hash) => throw new NotSupportedException();
+
+            public override bool VerifyHash(byte[] hash, byte[] signature) => throw new NotSupportedException();
+        }
+
         [Theory, MemberData(nameof(CreateEcdhEsTestCases), DisableDiscoveryEnumeration = true)]
         public void EcdhEsKeyExchangeProviderTests(EcdhEsTheoryData theoryData)
         {
