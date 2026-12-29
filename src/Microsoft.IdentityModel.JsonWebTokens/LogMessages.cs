@@ -13,6 +13,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
     {
         // signature creation / validation
         internal const string IDX14000 = "IDX14000: Signature validation of this JWT is not supported for: Algorithm: '{0}', SecurityKey: '{1}'.";
+        internal const string IDX14001 = "IDX14001: Unable to create the signature of the JWT. Algorithm: '{0}', SecurityKey: '{1}'.";
 
         // JWT messages
         internal const string IDX14100 = "IDX14100: JWT is not well formed, there are no dots (.).\nThe token needs to be in JWS or JWE Compact Serialization Format. (JWS): 'EncodedHeader.EncodedPayload.EncodedSignature'. (JWE): 'EncodedProtectedHeader.EncodedEncryptedKey.EncodedInitializationVector.EncodedCiphertext.EncodedAuthenticationTag'.";

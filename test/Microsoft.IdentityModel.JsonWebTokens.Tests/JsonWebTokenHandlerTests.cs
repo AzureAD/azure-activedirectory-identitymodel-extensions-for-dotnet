@@ -2534,6 +2534,96 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             }
         }
 
+        [Theory]
+        [InlineData(SecurityAlgorithms.RsaSha256, false)]
+        [InlineData(SecurityAlgorithms.RsaSha256, true)]
+        [InlineData(SecurityAlgorithms.RsaSha384, false)]
+        [InlineData(SecurityAlgorithms.RsaSsaPssSha256, false)]
+        public async Task CreateTokenWith8192BitRsaKey(string algorithm, bool encrypt)
+        {
+            TestUtilities.WriteHeader($"{this}.CreateTokenWith8192BitRsaKey");
+
+            var tokenDescriptor = new SecurityTokenDescriptor
+            {
+                Claims = Default.PayloadDictionary,
+                SigningCredentials = new SigningCredentials(KeyingMaterial.RsaSecurityKey_8192, algorithm),
+                EncryptingCredentials = encrypt ? Default.SymmetricEncryptingCredentials : null
+            };
+
+            var validationParameters = new TokenValidationParameters
+            {
+                IssuerSigningKey = KeyingMaterial.RsaSecurityKey_8192_Public,
+                TokenDecryptionKey = Default.SymmetricEncryptionKey256,
+                ValidAudience = Default.Audience,
+                ValidIssuer = Default.Issuer,
+                ValidateLifetime = false
+            };
+
+            var handler = new JsonWebTokenHandler();
+            var tokens = new[]
+            {
+                handler.CreateToken(tokenDescriptor),
+                encrypt
+                    ? handler.CreateToken(Default.PayloadString, tokenDescriptor.SigningCredentials, tokenDescriptor.EncryptingCredentials)
+                    : handler.CreateToken(Default.PayloadString, tokenDescriptor.SigningCredentials)
+            };
+
+            foreach (string token in tokens)
+            {
+                TokenValidationResult result = await handler.ValidateTokenAsync(token, validationParameters);
+                Assert.True(result.IsValid, result.Exception?.ToString());
+            }
+        }
+
+        [Fact]
+        public void CreateTokenThrowsIfCertificateKeyTypeIsNotSupported()
+        {
+            TestUtilities.WriteHeader($"{this}.CreateTokenThrowsIfCertificateKeyTypeIsNotSupported");
+
+            // X509SecurityKey has no PublicKey for an Ed25519 certificate.
+            var certificate = TestUtils.CertificateHelper.LoadX509Certificate("MIIBOjCB7aADAgECAhR5k/jScwXcFaRciS0oTct3Dhi6wzAFBgMrZXAwEjEQMA4GA1UEAwwHRWQyNTUxOTAgFw0yNjEyMjQxNTM5MzRaGA8yMTI2MTEzMDE1MzkzNFowEjEQMA4GA1UEAwwHRWQyNTUxOTAqMAUGAytlcAMhAOwL8JsIcCj6OA/IEKQRDHqC9iSHLv/dbxHbFO+fUTnro1MwUTAdBgNVHQ4EFgQU4ExedotEgsF82ndnrL3zGGagU9cwHwYDVR0jBBgwFoAU4ExedotEgsF82ndnrL3zGGagU9cwDwYDVR0TAQH/BAUwAwEB/zAFBgMrZXADQQD5ZJn3xdQ20drh1a8zb01HUARLSshRtrwjj9iaH78OMcfI4YaCxikFOw4VTn9Z/aXLZDkyBqCadL9+QlOurRUG");
+            var signingCredentials = new SigningCredentials(new X509SecurityKey(certificate), SecurityAlgorithms.RsaSha256);
+
+            var exception = Assert.Throws<NotSupportedException>(() => new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor { SigningCredentials = signingCredentials }));
+            Assert.StartsWith("IDX10634:", exception.Message);
+        }
+
+#if NET6_0_OR_GREATER
+        [Fact]
+        public void CreateTokenThrowsIfSignatureIsNotCreated()
+        {
+            TestUtilities.WriteHeader($"{this}.CreateTokenThrowsIfSignatureIsNotCreated");
+
+            var signingCredentials = new SigningCredentials(Default.AsymmetricSigningKey, SecurityAlgorithms.RsaSha256)
+            {
+                CryptoProviderFactory = new FailingSignCryptoProviderFactory()
+            };
+
+            var handler = new JsonWebTokenHandler();
+            var exception = Assert.Throws<CryptographicException>(() => handler.CreateToken(new SecurityTokenDescriptor { SigningCredentials = signingCredentials }));
+            Assert.StartsWith("IDX14001:", exception.Message);
+
+            exception = Assert.Throws<CryptographicException>(() => handler.CreateToken(Default.PayloadString, signingCredentials));
+            Assert.StartsWith("IDX14001:", exception.Message);
+        }
+
+        private class FailingSignCryptoProviderFactory : CryptoProviderFactory
+        {
+            public override SignatureProvider CreateForSigning(SecurityKey key, string algorithm) => new FailingSignSignatureProvider(key, algorithm);
+
+            private class FailingSignSignatureProvider : AsymmetricSignatureProvider
+            {
+                public FailingSignSignatureProvider(SecurityKey key, string algorithm) : base(key, algorithm, true) { }
+
+                public override bool Sign(ReadOnlySpan<byte> input, Span<byte> signature, out int bytesWritten)
+                {
+                    bytesWritten = 0;
+                    return false;
+                }
+            }
+        }
+#endif
+
         [Fact]
         public void CreateJWSWithDuplicateClaimsRoundTrip()
         {

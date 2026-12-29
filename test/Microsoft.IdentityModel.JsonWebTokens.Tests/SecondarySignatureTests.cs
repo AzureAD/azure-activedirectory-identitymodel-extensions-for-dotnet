@@ -726,6 +726,23 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             Assert.Equal(2, replacement.SigningKeys.Count);
         }
 
+        [Fact]
+        public async Task SecondaryRsaKeyLargerThan4096Bits_IsSigned()
+        {
+            // Arrange
+            var secondaryKey = new RsaSecurityKey(KeyingMaterial.RsaParameters_8192) { KeyId = SecondaryCredentials.Key.KeyId };
+            var descriptor = Descriptor();
+            descriptor.SecondarySigningCredentials = new SigningCredentials(secondaryKey, SecurityAlgorithms.RsaSha256);
+            var policy = new SecondarySignatureValidationParameters { RequireSignature = true };
+            policy.ValidAlgorithms.Add(SecurityAlgorithms.RsaSha256);
+
+            // Act
+            string token = new JsonWebTokenHandler().CreateToken(descriptor);
+
+            // Assert
+            await AssertValidation(token, true, policy, secondaryKeys: [secondaryKey]);
+        }
+
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
