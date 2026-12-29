@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Claims;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
@@ -45,6 +46,50 @@ namespace Microsoft.IdentityModel.Tokens.Saml2.Tests
                 () => handler.ValidateToken(reader, validationParameters, out _));
 
             Assert.IsType<ArgumentException>(exception.InnerException);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ValidateToken_XmlReaderWithInclusiveNamespaces(bool declaredOnAncestor)
+        {
+            const string namespaces = @" xmlns:saml=""urn:oasis:names:tc:SAML:2.0:assertion"" xmlns:xs=""http://www.w3.org/2001/XMLSchema"" xmlns:xsi=""http://www.w3.org/2001/XMLSchema-instance""";
+            const string assertion =
+                "<saml:Assertion" + namespaces + @" ID=""_id"" IssueInstant=""2026-02-12T14:39:44Z"" Version=""2.0""><saml:Issuer>issuer</saml:Issuer>" +
+                "<saml:Subject><saml:NameID>subject</saml:NameID></saml:Subject>" +
+                @"<saml:AttributeStatement><saml:Attribute Name=""name""><saml:AttributeValue xsi:type=""xs:string"">value</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion>";
+
+            using var stream = new MemoryStream();
+            using (var writer = XmlDictionaryWriter.CreateTextWriter(stream, Encoding.UTF8, false))
+            using (var assertionReader = XmlReader.Create(new StringReader(assertion)))
+            using (var signatureWriter = new EnvelopedSignatureWriter(writer, KeyingMaterial.RsaSigningCreds_2048, "_id", "saml xs xsi"))
+            {
+                assertionReader.MoveToContent();
+                signatureWriter.WriteNode(assertionReader, false);
+            }
+
+            string signedAssertion = Encoding.UTF8.GetString(stream.ToArray());
+            Assert.Contains(namespaces, signedAssertion);
+
+            // Moving the declarations to the response doesn't change the canonical form, all prefixes are in the PrefixList.
+            string response = declaredOnAncestor
+                ? $@"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol""{namespaces}>{signedAssertion.Replace(namespaces, string.Empty)}</samlp:Response>"
+                : $@"<samlp:Response xmlns:samlp=""urn:oasis:names:tc:SAML:2.0:protocol"">{signedAssertion}</samlp:Response>";
+
+            var validationParameters = new TokenValidationParameters
+            {
+                IssuerSigningKey = KeyingMaterial.RsaSigningCreds_2048_Public.Key,
+                RequireAudience = false,
+                ValidateAudience = false,
+                ValidateIssuer = false,
+                ValidateLifetime = false
+            };
+
+            using var reader = XmlReader.Create(new StringReader(response));
+            Assert.True(reader.ReadToDescendant("Assertion", Saml2Constants.Namespace));
+            var principal = new Saml2SecurityTokenHandler().ValidateToken(reader, validationParameters, out _);
+
+            Assert.Equal("value", principal.FindFirst("name").Value);
         }
 
         [Fact]

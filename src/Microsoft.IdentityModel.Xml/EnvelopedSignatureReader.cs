@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Collections.Generic;
 using System.Xml;
 using static Microsoft.IdentityModel.Logging.LogHelper;
 
@@ -65,8 +66,44 @@ namespace Microsoft.IdentityModel.Xml
         /// </summary>
         protected virtual void OnEndOfRootElement()
         {
-            if (Signature != null)
-                Signature.SignedInfo.References[0].TokenStream = _tokenStreamReader.TokenStream;
+            if (Signature == null)
+                return;
+
+            Reference reference = Signature.SignedInfo.References[0];
+
+            // This method is called again if the reader is used to read siblings of the root element, where other namespaces can be in scope.
+            if (reference.TokenStream == _tokenStreamReader.TokenStream)
+                return;
+
+            _tokenStreamReader.TokenStream.InclusiveNamespaces = GetInclusiveNamespaces(reference.CanonicalizingTransfrom?.InclusiveNamespacesPrefixList);
+            reference.TokenStream = _tokenStreamReader.TokenStream;
+        }
+
+        /// <summary>
+        /// Resolves the prefixes in the InclusiveNamespaces PrefixList, they can be declared on an ancestor of the root element.
+        /// </summary>
+        private Dictionary<string, string> GetInclusiveNamespaces(string inclusiveNamespacesPrefixList)
+        {
+            string[] prefixes = XmlUtil.TokenizeInclusiveNamespacesPrefixList(inclusiveNamespacesPrefixList);
+            if (prefixes == null)
+                return null;
+
+            Dictionary<string, string> inclusiveNamespaces = null;
+            foreach (string prefix in prefixes)
+            {
+                // 'xml' is never rendered and XmlDictionaryWriter doesn't accept other prefixes that start with 'xml'.
+                if (prefix.StartsWith("xml", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string @namespace = InnerReader.LookupNamespace(prefix);
+                if (string.IsNullOrEmpty(@namespace))
+                    continue;
+
+                inclusiveNamespaces ??= new Dictionary<string, string>();
+                inclusiveNamespaces[prefix] = @namespace;
+            }
+
+            return inclusiveNamespaces;
         }
 
         /// <summary>

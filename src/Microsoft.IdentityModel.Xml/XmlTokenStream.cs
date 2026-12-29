@@ -28,6 +28,12 @@ namespace Microsoft.IdentityModel.Xml
         internal int SignatureElement { get; set; } = -1;
 
         /// <summary>
+        /// Gets or sets the namespaces that are in scope on the first element for the prefixes in the InclusiveNamespaces PrefixList.
+        /// This includes namespaces that are declared on an ancestor, which is not part of the <see cref="XmlTokenStream"/>.
+        /// </summary>
+        internal IDictionary<string, string> InclusiveNamespaces { get; set; }
+
+        /// <summary>
         /// Adds a XML node to the collection.
         /// </summary>
         /// <param name="type"></param>
