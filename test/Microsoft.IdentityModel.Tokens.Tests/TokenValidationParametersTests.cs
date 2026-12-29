@@ -22,6 +22,22 @@ namespace Microsoft.IdentityModel.Tokens.Tests
         // This allows us to keep track of any properties we are including in the total that are not public nor delegates.
         List<string> internalNonDelegateProperties = new() { "TimeProvider", "SecondarySignatureValidationParameters" };
 
+        [Theory]
+        [InlineData(-1L, "-00:00:00.0000001")]                   // smallest negative value: the boundary
+        [InlineData(-5 * TimeSpan.TicksPerSecond, "-00:00:05")]  // repro from issue #3702
+        public void ClockSkew_ZeroAccepted_NegativeThrowsIDX10111(long ticks, string expectedValueText)
+        {
+            // Zero is valid and must be accepted.
+            var tvp = new TokenValidationParameters { ClockSkew = TimeSpan.Zero };
+            Assert.Equal(TimeSpan.Zero, tvp.ClockSkew);
+
+            // Below zero throws, and the message must describe the real rule.
+            var ex = Assert.Throws<ArgumentOutOfRangeException>(() => tvp.ClockSkew = TimeSpan.FromTicks(ticks));
+            Assert.Contains(
+                $"IDX10111: ClockSkew must be greater than or equal to TimeSpan.Zero. value: '{expectedValueText}'",
+                ex.Message);
+        }
+
         [Fact]
         public void Publics()
         {

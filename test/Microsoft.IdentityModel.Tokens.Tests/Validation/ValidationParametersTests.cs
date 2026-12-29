@@ -171,6 +171,22 @@ namespace Microsoft.IdentityModel.Tokens.Validation.Tests
             Assert.NotNull(validationParameters.TimeProvider);
         }
 
+        [Theory]
+        [InlineData(-1L, "-00:00:00.0000001")]                   // smallest negative value: the boundary
+        [InlineData(-5 * TimeSpan.TicksPerSecond, "-00:00:05")]  // repro from issue #3702
+        public void ClockSkew_ZeroAccepted_NegativeThrowsIDX10111(long ticks, string expectedValueText)
+        {
+            // Zero is valid and must be accepted.
+            var validationParameters = new ValidationParameters { ClockSkew = TimeSpan.Zero };
+            Assert.Equal(TimeSpan.Zero, validationParameters.ClockSkew);
+
+            // Below zero throws, and the message must describe the real rule.
+            var ex = Assert.Throws<ArgumentOutOfRangeException>(() => validationParameters.ClockSkew = TimeSpan.FromTicks(ticks));
+            Assert.Contains(
+                $"IDX10111: ClockSkew must be greater than or equal to TimeSpan.Zero. value: '{expectedValueText}'",
+                ex.Message);
+        }
+
         private sealed class CopyConstructibleValidationParameters : ValidationParameters
         {
             public CopyConstructibleValidationParameters()
