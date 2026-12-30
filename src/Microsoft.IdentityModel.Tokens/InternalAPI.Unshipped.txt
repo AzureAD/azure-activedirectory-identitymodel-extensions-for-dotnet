@@ -205,3 +205,12 @@ static Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureVerifier.Va
 static Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureVerifier.VerifyWithConfigurationKeys(in Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureRequest request, byte[] signingInput, int signingInputLength, byte[] signature, int signatureLength) -> Microsoft.IdentityModel.Tokens.Experimental.SecondarySignatureResult
 static Microsoft.IdentityModel.Tokens.Experimental.ValidationError.FeatureNotSupported(Microsoft.IdentityModel.Tokens.Experimental.MessageDetail messageDetail, System.Diagnostics.StackFrame stackFrame) -> Microsoft.IdentityModel.Tokens.Experimental.ValidationError
 static readonly Microsoft.IdentityModel.Tokens.Experimental.ValidationFailureType.FeatureNotSupported -> Microsoft.IdentityModel.Tokens.Experimental.ValidationFailureType
+Microsoft.IdentityModel.Tokens.EventBasedLRUCache<TKey, TValue>.TrackCompactedItems.get -> bool
+Microsoft.IdentityModel.Tokens.EventBasedLRUCache<TKey, TValue>.TrackCompactedItems.set -> void
+Microsoft.IdentityModel.Tokens.EventBasedLRUCache<TKey, TValue>.TryAdd(TKey key, TValue value) -> bool
+Microsoft.IdentityModel.Tokens.EventBasedLRUCache<TKey, TValue>.TryRemove(TKey key, TValue expectedValue) -> bool
+Microsoft.IdentityModel.Tokens.SignatureProvider.RemoveCacheOwnership(Microsoft.IdentityModel.Tokens.CryptoProviderCache cache) -> void
+Microsoft.IdentityModel.Tokens.SignatureProvider.Retire() -> void
+Microsoft.IdentityModel.Tokens.SignatureProvider.TryAddRef() -> bool
+Microsoft.IdentityModel.Tokens.SignatureProvider.TrySetCache(Microsoft.IdentityModel.Tokens.CryptoProviderCache cache) -> bool
+const Microsoft.IdentityModel.Tokens.LogMessages.IDX10726 = "IDX10726: Exception thrown when disposing a retired signature provider. Exception: '{0}'." -> string
