@@ -16,7 +16,7 @@ namespace Microsoft.IdentityModel.Tokens.Tests
 {
     public class TokenValidationParametersTests
     {
-        int ExpectedPropertyCount = 65;
+        int ExpectedPropertyCount = 66;
 
         // GetSets() compares the total property count which includes internal properties, against a list of public properties, minus delegates.
         // This allows us to keep track of any properties we are including in the total that are not public nor delegates.
@@ -216,6 +216,7 @@ namespace Microsoft.IdentityModel.Tokens.Tests
                     new KeyValuePair<string, List<object>>("NameClaimType", new List<object>{ClaimsIdentity.DefaultNameClaimType, Guid.NewGuid().ToString(), Guid.NewGuid().ToString()}),
                     new KeyValuePair<string, List<object>>("PropertyBag", new List<object>{(IDictionary<string, Object>)null, new Dictionary<string, Object> {{"CustomKey", "CustomValue"}}, new Dictionary<string, Object>()}),
                     new KeyValuePair<string, List<object>>("RefreshBeforeValidation", new List<object>{false, true, false}),
+                    new KeyValuePair<string, List<object>>("RejectDuplicateClaimNames", new List<object>{false, true, false}),
                     new KeyValuePair<string, List<object>>("RequireAudience", new List<object>{true, false, true}),
                     new KeyValuePair<string, List<object>>("RequireExpirationTime", new List<object>{true, false, true}),
                     new KeyValuePair<string, List<object>>("RequireSignedTokens", new List<object>{true, false, true}),
@@ -354,6 +355,7 @@ namespace Microsoft.IdentityModel.Tokens.Tests
             validationParameters.LogValidationExceptions = !validationParametersDefault.LogValidationExceptions;
             validationParameters.IncludeTokenOnFailedValidation = !validationParametersDefault.IncludeTokenOnFailedValidation;
             validationParameters.RefreshBeforeValidation = !validationParametersDefault.RefreshBeforeValidation;
+            validationParameters.RejectDuplicateClaimNames = !validationParametersDefault.RejectDuplicateClaimNames;
             validationParameters.SaveSigninToken = !validationParametersDefault.SaveSigninToken;
             validationParameters.ValidateAudience = !validationParametersDefault.ValidateAudience;
             validationParameters.ValidateIssuer = !validationParametersDefault.ValidateIssuer;

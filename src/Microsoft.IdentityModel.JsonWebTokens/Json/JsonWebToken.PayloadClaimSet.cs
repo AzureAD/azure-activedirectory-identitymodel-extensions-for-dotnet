@@ -42,11 +42,13 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                         LogHelper.MarkAsNonPII(reader.BytesConsumed))));
 
             Dictionary<string, object> claims = new(byteSpan.Length / AverageJsonClaimLengthInBytes);
+            int propertyCount = 0;
             while (true)
             {
                 if (reader.TokenType == JsonTokenType.PropertyName)
                 {
                     ReadPayloadValue(ref reader, claims);
+                    propertyCount++;
                 }
                 // We read a JsonTokenType.StartObject above, exiting and positioning reader at next token.
                 else if (JsonSerializerPrimitives.IsReaderAtTokenType(ref reader, JsonTokenType.EndObject, false))
@@ -55,6 +57,10 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     break;
             }
 
+            // Each top-level property must produce exactly one dictionary assignment.
+            // Duplicate names overwrite existing entries without increasing the count.
+            // Revisit this check if parsing ever skips, removes, or synthesizes claims.
+            HasDuplicateClaimNames = propertyCount != claims.Count;
             return new JsonClaimSet(claims);
         }
 

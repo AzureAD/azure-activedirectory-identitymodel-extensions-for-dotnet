@@ -29,6 +29,57 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
 {
     public class JsonWebTokenHandlerTests
     {
+        [Theory]
+        [InlineData("\"color\":\"blue\",\"size\":1,\"color\":\"green\"", true)]
+        [InlineData("\"color\":null,\"col\\u006fr\":null", true)]
+        [InlineData("\"sub\":\"example\",\"sub\":\"example\"", true)]
+        [InlineData("\"color\":\"blue\",\"Color\":\"green\",\"nested\":{\"color\":\"red\"}", false)]
+        public async Task RejectDuplicateClaimNames(string claims, bool hasDuplicates)
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            IResultBasedValidation resultHandler = handler;
+            var credentials = KeyingMaterial.JsonWebKeyRsa256SigningCredentials;
+            string payload = "{\"iss\":\"issuer\",\"aud\":[\"a\",\"b\"],\"exp\":4102444800," + claims + "}";
+            string encoded = handler.CreateToken(payload, credentials);
+            var parsed = handler.ReadJsonWebToken(encoded);
+            var legacy = new TokenValidationParameters
+            {
+                ValidAudience = "b",
+                ValidIssuer = "issuer",
+                IssuerSigningKey = credentials.Key
+            };
+            var parameters = new ValidationParameters();
+            parameters.ValidAudiences.Add("b");
+            parameters.ValidIssuers.Add("issuer");
+            parameters.SigningKeys.Add(credentials.Key);
+
+            // Act
+            var defaultLegacy = await handler.ValidateTokenAsync(encoded, legacy);
+            var defaultResult = await resultHandler.ValidateTokenAsync(encoded, parameters, new CallContext());
+            legacy.RejectDuplicateClaimNames = true;
+            parameters.RejectDuplicateClaimNames = true;
+            var strictLegacy = await handler.ValidateTokenAsync(encoded, legacy);
+            var strictResult = await resultHandler.ValidateTokenAsync(encoded, parameters, new CallContext());
+            var parsedLegacy = await handler.ValidateTokenAsync(parsed, legacy);
+            var parsedResult = await resultHandler.ValidateTokenAsync(parsed, parameters, new CallContext());
+
+            // Assert
+            Assert.True(defaultLegacy.IsValid, defaultLegacy.Exception?.ToString());
+            Assert.True(defaultResult.Succeeded, defaultResult.Succeeded ? null : defaultResult.Error.Message);
+            Assert.Equal(!hasDuplicates, strictLegacy.IsValid);
+            Assert.Equal(!hasDuplicates, strictResult.Succeeded);
+            Assert.Equal(!hasDuplicates, parsedLegacy.IsValid);
+            Assert.Equal(!hasDuplicates, parsedResult.Succeeded);
+            if (hasDuplicates)
+            {
+                Assert.StartsWith("IDX14123", Assert.IsType<SecurityTokenMalformedException>(strictLegacy.Exception).Message);
+                Assert.Equal(ValidationFailureType.TokenReadingFailed, strictResult.Error.FailureType);
+                Assert.StartsWith("IDX14123", strictResult.Error.Message);
+                Assert.Null(strictResult.Error.InnerException);
+            }
+        }
+
         [Fact]
         public void JsonWebTokenHandler_CreateToken_SameTypeMultipleValues()
         {

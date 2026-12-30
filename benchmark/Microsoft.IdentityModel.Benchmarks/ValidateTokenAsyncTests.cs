@@ -32,6 +32,8 @@ namespace Microsoft.IdentityModel.Benchmarks
         private TokenValidationParameters _invalidTokenValidationParameters;
         private ValidationParameters _validationParameters;
         private ValidationParameters _invalidValidationParameters;
+        private TokenValidationParameters _strictTokenValidationParameters;
+        private ValidationParameters _strictValidationParameters;
 
         [GlobalSetup]
         public void Setup()
@@ -67,6 +69,11 @@ namespace Microsoft.IdentityModel.Benchmarks
             _validationParameters.ValidAudiences.Add(BenchmarkUtils.Audience);
             _validationParameters.ValidIssuers.Add(BenchmarkUtils.Issuer);
             _validationParameters.SigningKeys.Add(BenchmarkUtils.SigningCredentialsRsaSha256.Key);
+
+            _strictTokenValidationParameters = _tokenValidationParameters.Clone();
+            _strictTokenValidationParameters.RejectDuplicateClaimNames = true;
+            _strictValidationParameters = _validationParameters.Clone();
+            _strictValidationParameters.RejectDuplicateClaimNames = true;
 
             _invalidTokenValidationParameters = new TokenValidationParameters()
             {
@@ -108,6 +115,17 @@ namespace Microsoft.IdentityModel.Benchmarks
             // We return a boolean instead until the type is made public.
             ValidationResult<ValidatedToken, ValidationError> validationResult = await _jsonWebTokenHandler.ValidateTokenAsync(_jwsExtendedClaims, _validationParameters, _callContext, CancellationToken.None).ConfigureAwait(false);
             return validationResult.Succeeded;
+        }
+
+        [BenchmarkCategory("ValidateTokenAsync_Success"), Benchmark]
+        public async Task<TokenValidationResult> JsonWebTokenHandler_ValidateTokenAsyncWithTVPRejectDuplicateClaimNames() =>
+            await _jsonWebTokenHandler.ValidateTokenAsync(_jwsExtendedClaims, _strictTokenValidationParameters).ConfigureAwait(false);
+
+        [BenchmarkCategory("ValidateTokenAsync_Success"), Benchmark]
+        public async Task<bool> JsonWebTokenHandler_ValidateTokenAsyncWithVPRejectDuplicateClaimNames()
+        {
+            var result = await _jsonWebTokenHandler.ValidateTokenAsync(_jwsExtendedClaims, _strictValidationParameters, _callContext, CancellationToken.None).ConfigureAwait(false);
+            return result.Succeeded;
         }
 
         [BenchmarkCategory("ValidateTokenAsync_FailTwiceBeforeSuccess"), Benchmark(Baseline = true)]

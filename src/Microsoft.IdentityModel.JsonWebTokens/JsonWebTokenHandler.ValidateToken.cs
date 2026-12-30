@@ -100,6 +100,16 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             CancellationToken cancellationToken)
         {
             jsonWebToken.SecondarySigningKey = null;
+            if (validationParameters.RejectDuplicateClaimNames && jsonWebToken.HasDuplicateClaimNames)
+            {
+                return new TokenValidationResult
+                {
+                    Exception = new SecurityTokenMalformedException(LogMessages.IDX14123),
+                    IsValid = false,
+                    TokenOnFailedValidation = validationParameters.IncludeTokenOnFailedValidation ? jsonWebToken : null
+                };
+            }
+
             try
             {
                 TokenValidationResult tokenValidationResult;
