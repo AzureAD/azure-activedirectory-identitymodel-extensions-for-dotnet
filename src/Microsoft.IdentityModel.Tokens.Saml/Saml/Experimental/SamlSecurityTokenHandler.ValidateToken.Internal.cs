@@ -147,19 +147,9 @@ namespace Microsoft.IdentityModel.Tokens.Saml
             if (!issuerResult.Succeeded)
                 return issuerResult.Error!.AddCurrentStackFrame();
 
-            ValidationResult<DateTime?, ValidationError>? tokenReplayResult =
-                Validators.ValidateTokenReplayInternal(
-                    samlToken.Assertion!.Conditions?.NotOnOrAfter,
-                    samlToken.Assertion!.CanonicalString!,
-                    validationParameters,
-                    callContext);
-
-            if (!tokenReplayResult.Value.Succeeded)
-                return tokenReplayResult.Value.Error!.AddCurrentStackFrame();
-
             ValidationResult<string, ValidationError> algorithmResult =
                 Validators.ValidateAlgorithmInternal(
-                    samlToken.Assertion.Signature?.SignedInfo?.SignatureMethod,
+                    samlToken.Assertion!.Signature?.SignedInfo?.SignatureMethod,
                     samlToken,
                     validationParameters,
                     callContext);
@@ -205,6 +195,16 @@ namespace Microsoft.IdentityModel.Tokens.Saml
 
             if (!signatureKeyResult.Succeeded)
                 return signatureKeyResult.Error!.AddCurrentStackFrame();
+
+            ValidationResult<DateTime?, ValidationError>? tokenReplayResult =
+                Validators.ValidateTokenReplayInternal(
+                    samlToken.Assertion!.Conditions?.NotOnOrAfter,
+                    samlToken.Assertion!.CanonicalString!,
+                    validationParameters,
+                    callContext);
+
+            if (!tokenReplayResult.Value.Succeeded)
+                return tokenReplayResult.Value.Error!.AddCurrentStackFrame();
 
             return new ValidatedToken(samlToken, this, validationParameters)
             {
