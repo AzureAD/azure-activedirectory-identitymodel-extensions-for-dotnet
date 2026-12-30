@@ -872,6 +872,38 @@ namespace Microsoft.IdentityModel.Protocols.SignedHttpRequest.Tests
                     {
                         HttpRequestHeaders = new Dictionary<string, IEnumerable<string>>()
                         {
+                            { "headerName1" , new List<string> { "headerValue1" } },
+                            { "headerName2" , new List<string> { "headerValue2a", "headerValue2b" } }
+                        },
+                        SignedHttpRequestValidationParameters = new SignedHttpRequestValidationParameters()
+                        {
+                            ValidateH = true,
+                            AcceptUnsignedHeaders = false,
+                        },
+                        SignedHttpRequestToken = SignedHttpRequestTestUtils.ReplaceOrAddPropertyAndCreateDefaultSignedHttpRequest(new JProperty(SignedHttpRequestClaimTypes.H, JArray.Parse($"[[\"headername1\"],\"{SignedHttpRequestTestUtils.CalculateBase64UrlEncodedHash("headername1: headerValue1")}\"]"))),
+                        ExpectedException = new ExpectedException(typeof(SignedHttpRequestInvalidHClaimException), "IDX23026"),
+                        TestId = "InvalidDontAcceptUnsignedRepeatedHeader",
+                    },
+                    new ValidateSignedHttpRequestTheoryData
+                    {
+                        HttpRequestHeaders = new Dictionary<string, IEnumerable<string>>()
+                        {
+                            { "headerName1" , new List<string> { "headerValue1" } },
+                            { "headerName2" , new List<string> { "" } }
+                        },
+                        SignedHttpRequestValidationParameters = new SignedHttpRequestValidationParameters()
+                        {
+                            ValidateH = true,
+                            AcceptUnsignedHeaders = false,
+                        },
+                        SignedHttpRequestToken = SignedHttpRequestTestUtils.ReplaceOrAddPropertyAndCreateDefaultSignedHttpRequest(new JProperty(SignedHttpRequestClaimTypes.H, JArray.Parse($"[[\"headername1\"],\"{SignedHttpRequestTestUtils.CalculateBase64UrlEncodedHash("headername1: headerValue1")}\"]"))),
+                        ExpectedException = new ExpectedException(typeof(SignedHttpRequestInvalidHClaimException), "IDX23026"),
+                        TestId = "InvalidDontAcceptUnsignedEmptyHeader",
+                    },
+                    new ValidateSignedHttpRequestTheoryData
+                    {
+                        HttpRequestHeaders = new Dictionary<string, IEnumerable<string>>()
+                        {
                             { "headerName1" , new List<string> { "headerValue2" } }
                         },
                         SignedHttpRequestToken = SignedHttpRequestTestUtils.ReplaceOrAddPropertyAndCreateDefaultSignedHttpRequest(new JProperty(SignedHttpRequestClaimTypes.H, JArray.Parse($"[[\"headername1\"],\"{SignedHttpRequestTestUtils.CalculateBase64UrlEncodedHash("headername1: headerValue1")}\"]"))),
@@ -1037,6 +1069,30 @@ namespace Microsoft.IdentityModel.Protocols.SignedHttpRequest.Tests
                             AcceptUnsignedQueryParameters = false,
                         },
                         TestId = "InvalidDontAcceptUnsignedQueryParams",
+                    },
+                    new ValidateSignedHttpRequestTheoryData
+                    {
+                        HttpRequestUri = new Uri("https://www.contoso.com/path1?queryParam1=value1&extra=1&extra=2"),
+                        SignedHttpRequestToken = SignedHttpRequestTestUtils.ReplaceOrAddPropertyAndCreateDefaultSignedHttpRequest(new JProperty(SignedHttpRequestClaimTypes.Q, JArray.Parse($"[[\"queryParam1\"],\"{SignedHttpRequestTestUtils.CalculateBase64UrlEncodedHash("queryParam1=value1")}\"]"))),
+                        ExpectedException = new ExpectedException(typeof(SignedHttpRequestInvalidQClaimException), "IDX23029"),
+                        SignedHttpRequestValidationParameters = new SignedHttpRequestValidationParameters()
+                        {
+                            ValidateQ = true,
+                            AcceptUnsignedQueryParameters = false,
+                        },
+                        TestId = "InvalidDontAcceptUnsignedRepeatedQueryParam",
+                    },
+                    new ValidateSignedHttpRequestTheoryData
+                    {
+                        HttpRequestUri = new Uri("https://www.contoso.com/path1?queryParam1=value1&flag"),
+                        SignedHttpRequestToken = SignedHttpRequestTestUtils.ReplaceOrAddPropertyAndCreateDefaultSignedHttpRequest(new JProperty(SignedHttpRequestClaimTypes.Q, JArray.Parse($"[[\"queryParam1\"],\"{SignedHttpRequestTestUtils.CalculateBase64UrlEncodedHash("queryParam1=value1")}\"]"))),
+                        ExpectedException = new ExpectedException(typeof(SignedHttpRequestInvalidQClaimException), "IDX23029"),
+                        SignedHttpRequestValidationParameters = new SignedHttpRequestValidationParameters()
+                        {
+                            ValidateQ = true,
+                            AcceptUnsignedQueryParameters = false,
+                        },
+                        TestId = "InvalidDontAcceptUnsignedValuelessQueryParam",
                     },
                     new ValidateSignedHttpRequestTheoryData
                     {

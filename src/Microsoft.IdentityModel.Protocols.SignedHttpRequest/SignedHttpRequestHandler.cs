@@ -869,7 +869,9 @@ namespace Microsoft.IdentityModel.Protocols.SignedHttpRequest
                 throw LogHelper.LogExceptionMessage(new SignedHttpRequestInvalidQClaimException(LogHelper.FormatInvariant(LogMessages.IDX23003, LogHelper.MarkAsNonPII(SignedHttpRequestClaimTypes.Q))));
 
             httpRequestUri = EnsureAbsoluteUri(httpRequestUri);
-            var sanitizedQueryParams = SanitizeQueryParams(httpRequestUri);
+            var sanitizedQueryParams = SanitizeQueryParams(
+                httpRequestUri,
+                !signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.AcceptUnsignedQueryParameters);
             string qClaimBase64UrlEncodedHash = string.Empty;
             string calculatedBase64UrlEncodedHash = string.Empty;
             object[] qClaimQueryParamNames;
@@ -938,7 +940,9 @@ namespace Microsoft.IdentityModel.Protocols.SignedHttpRequest
             if (!signedHttpRequest.TryGetPayloadValue(SignedHttpRequestClaimTypes.H, out List<object> hClaim) || hClaim == null)
                 throw LogHelper.LogExceptionMessage(new SignedHttpRequestInvalidHClaimException(LogHelper.FormatInvariant(LogMessages.IDX23003, LogHelper.MarkAsNonPII(SignedHttpRequestClaimTypes.H))));
 
-            var sanitizedHeaders = SanitizeHeaders(signedHttpRequestValidationContext.HttpRequestData.Headers);
+            var sanitizedHeaders = SanitizeHeaders(
+                signedHttpRequestValidationContext.HttpRequestData.Headers,
+                !signedHttpRequestValidationContext.SignedHttpRequestValidationParameters.AcceptUnsignedHeaders);
 
             string hClaimBase64UrlEncodedHash = string.Empty;
             string calculatedBase64UrlEncodedHash = string.Empty;
@@ -1388,7 +1392,7 @@ namespace Microsoft.IdentityModel.Protocols.SignedHttpRequest
         /// Sanitizes the query params to comply with the specification.
         /// </summary>
         /// <remarks>https://datatracker.ietf.org/doc/html/draft-ietf-oauth-signed-http-request-03#section-7.5</remarks>
-        private static Dictionary<string, string> SanitizeQueryParams(Uri httpRequestUri)
+        private static Dictionary<string, string> SanitizeQueryParams(Uri httpRequestUri, bool requireSigned = false)
         {
             // Remove repeated query params according to the spec: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-signed-http-request-03#section-7-5
             // "If a header or query parameter is repeated on either the outgoing request from the client or the
@@ -1396,14 +1400,27 @@ namespace Microsoft.IdentityModel.Protocols.SignedHttpRequest
             var sanitizedQueryParams = new Dictionary<string, string>(StringComparer.Ordinal);
             var repeatedQueryParams = new List<string>();
 
-            var queryString = httpRequestUri.Query.TrimStart('?');
+            var queryString = httpRequestUri.Query;
+            if (queryString.Length != 0)
+                queryString = requireSigned ? queryString.Substring(1) : queryString.TrimStart('?');
             if (string.IsNullOrEmpty(queryString))
                 return sanitizedQueryParams;
 
+            var seenDecodedNames = requireSigned ? new HashSet<string>(StringComparer.Ordinal) : null;
             var queryParamKeyValuePairs = queryString.Split('&');
             foreach (var queryParamValuePair in queryParamKeyValuePairs)
             {
                 var queryParamKeyValuePairArray = queryParamValuePair.Split('=');
+                if (seenDecodedNames != null && queryParamValuePair.Length != 0 &&
+                    (queryParamKeyValuePairArray.Length != 2 ||
+                     string.IsNullOrEmpty(queryParamKeyValuePairArray[0]) ||
+                     string.IsNullOrEmpty(queryParamKeyValuePairArray[1]) ||
+                     !seenDecodedNames.Add(Uri.UnescapeDataString(queryParamKeyValuePairArray[0]))))
+                {
+                    throw LogHelper.LogExceptionMessage(new SignedHttpRequestInvalidQClaimException(
+                        LogHelper.FormatInvariant(LogMessages.IDX23029, LogHelper.MarkAsNonPII(queryParamKeyValuePairArray[0]))));
+                }
+
                 if (queryParamKeyValuePairArray.Length == 2)
                 {
                     var queryParamName = queryParamKeyValuePairArray[0];
@@ -1442,7 +1459,7 @@ namespace Microsoft.IdentityModel.Protocols.SignedHttpRequest
         /// https://datatracker.ietf.org/doc/html/draft-ietf-oauth-signed-http-request-03#section-4.1
         /// https://datatracker.ietf.org/doc/html/draft-ietf-oauth-signed-http-request-03#section-7.5
         /// </remarks>
-        private static IDictionary<string, string> SanitizeHeaders(IDictionary<string, IEnumerable<string>> headers)
+        private static IDictionary<string, string> SanitizeHeaders(IDictionary<string, IEnumerable<string>> headers, bool requireSigned = false)
         {
             // Remove repeated headers according to the spec: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-signed-http-request-03#section-7.5
             // "If a header or query parameter is repeated on either the outgoing request from the client or the
@@ -1453,12 +1470,26 @@ namespace Microsoft.IdentityModel.Protocols.SignedHttpRequest
             {
                 var headerName = header.Key;
 
-                if (string.IsNullOrEmpty(headerName))
+                if (!requireSigned && string.IsNullOrEmpty(headerName))
                     continue;
 
                 // Don't include the authorization header https://datatracker.ietf.org/doc/html/draft-ietf-oauth-signed-http-request-03#section-4.1
                 if (string.Equals(headerName, SignedHttpRequestConstants.AuthorizationHeader, StringComparison.OrdinalIgnoreCase))
                     continue;
+
+                if (requireSigned)
+                {
+                    var values = header.Value == null ? Array.Empty<string>() : header.Value.Take(2).ToArray();
+                    if (string.IsNullOrEmpty(headerName) || sanitizedHeaders.ContainsKey(headerName) ||
+                        values.Length != 1 || string.IsNullOrEmpty(values[0]))
+                    {
+                        throw LogHelper.LogExceptionMessage(new SignedHttpRequestInvalidHClaimException(
+                            LogHelper.FormatInvariant(LogMessages.IDX23026, LogHelper.MarkAsNonPII(headerName))));
+                    }
+
+                    sanitizedHeaders.Add(headerName, values[0]);
+                    continue;
+                }
 
                 // if sanitizedHeaders already contains the header name it means that the headerName is repeated.
                 // in that case headerName should not be added, and the existing entry in sanitizedHeaders should be removed.
