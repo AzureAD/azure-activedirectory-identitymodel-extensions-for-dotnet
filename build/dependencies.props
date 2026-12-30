@@ -24,9 +24,9 @@
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <!--
-      Keep at 8.x for compatibility for upstream users
+      Require logging abstractions 10.0.0 or later for .NET 10.
     -->
-    <MicrosoftExtensionsLoggingAbstractionsVersion>8.0.0</MicrosoftExtensionsLoggingAbstractionsVersion>
+    <MicrosoftExtensionsLoggingAbstractionsVersion>10.0.0</MicrosoftExtensionsLoggingAbstractionsVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net9.0'">
